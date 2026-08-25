@@ -1,0 +1,17 @@
+package com.anto426.uniapp.backend.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class CourseSyllabusData(
+    val adsceId: String,
+    val aaOffId: String? = null,
+    val adDes: String,
+    val professors: List<String> = emptyList(),
+    val professorsLabel: String? = null,
+    val contenuti: String? = null,
+    val obiettivi: String? = null,
+    val testiRiferimento: String? = null,
+    val metodiDidattici: String? = null,
+    val modalitaVerifica: String? = null,
+)

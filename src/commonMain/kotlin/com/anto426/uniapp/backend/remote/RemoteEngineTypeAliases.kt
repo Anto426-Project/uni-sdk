@@ -1,0 +1,10 @@
+package com.anto426.uniapp.backend
+
+internal typealias HttpJsonResponse = RemoteUniBackendServiceEngine.HttpJsonResponse
+internal typealias TransportHttpResponse = RemoteUniBackendServiceEngine.TransportHttpResponse
+internal typealias TransportDateVariants = RemoteUniBackendServiceEngine.TransportDateVariants
+internal typealias TransportRouteOption = RemoteUniBackendServiceEngine.TransportRouteOption
+internal typealias TransportSessionBookingContext =
+        RemoteUniBackendServiceEngine.TransportSessionBookingContext
+
+internal typealias BookedExamRoundParams = RemoteUniBackendServiceEngine.BookedExamRoundParams
