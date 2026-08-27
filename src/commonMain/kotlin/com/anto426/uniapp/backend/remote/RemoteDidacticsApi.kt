@@ -11,25 +11,6 @@ import com.anto426.uniapp.backend.model.TaxesData
 import com.anto426.uniapp.backend.model.mergeExamRoundSnapshots
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import uniapp.composeapp.generated.resources.Res
-import uniapp.composeapp.generated.resources.StringResource
-import uniapp.composeapp.generated.resources.getString
-import uniapp.composeapp.generated.resources.backend_ana_id_missing
-import uniapp.composeapp.generated.resources.backend_career_status_regular
-import uniapp.composeapp.generated.resources.backend_contribution_university
-import uniapp.composeapp.generated.resources.backend_course_name_default
-import uniapp.composeapp.generated.resources.backend_course_syllabus_not_available
-import uniapp.composeapp.generated.resources.backend_exam_booking_cds_id_missing
-import uniapp.composeapp.generated.resources.backend_exam_booking_course_id_missing
-import uniapp.composeapp.generated.resources.backend_exam_booking_error
-import uniapp.composeapp.generated.resources.backend_exam_booking_round_id_missing
-import uniapp.composeapp.generated.resources.backend_exam_booking_success
-import uniapp.composeapp.generated.resources.backend_exam_booking_unavailable
-import uniapp.composeapp.generated.resources.backend_exam_cancel_success
-import uniapp.composeapp.generated.resources.backend_exam_cancel_unavailable
-import uniapp.composeapp.generated.resources.backend_mat_id_missing
-import uniapp.composeapp.generated.resources.backend_password_missing
-import uniapp.composeapp.generated.resources.backend_token_missing
 
 internal fun RemoteUniBackendServiceEngine.loadHomeByCategory(user: BackendUser): HomeData {
     val quickRoutes =

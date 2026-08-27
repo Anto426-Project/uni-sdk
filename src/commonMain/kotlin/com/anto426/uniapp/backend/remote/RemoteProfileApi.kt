@@ -7,14 +7,6 @@ import com.anto426.uniapp.backend.model.StudentDetailsData
 import com.anto426.uniapp.platform.currentDeviceModelName
 import com.anto426.uniapp.platform.currentOsVersionLabel
 import com.anto426.uniapp.platform.syncPushNotificationSubscriptions
-import uniapp.composeapp.generated.resources.Res
-import uniapp.composeapp.generated.resources.StringResource
-import uniapp.composeapp.generated.resources.getString
-import uniapp.composeapp.generated.resources.backend_device_disconnect_all_none
-import uniapp.composeapp.generated.resources.backend_device_disconnect_all_single
-import uniapp.composeapp.generated.resources.backend_device_disconnect_all_success
-import uniapp.composeapp.generated.resources.backend_device_disconnect_success
-import uniapp.composeapp.generated.resources.backend_device_token_invalid
 
 internal suspend fun RemoteUniBackendServiceEngine.loadStudentDetailsByCategory(
         user: BackendUser,

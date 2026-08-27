@@ -4,15 +4,6 @@ import com.anto426.uniapp.backend.model.BackendUser
 import com.anto426.uniapp.backend.model.SurveyFirstPageData
 import com.anto426.uniapp.backend.model.SurveySaveRequest
 import kotlinx.serialization.json.JsonObject
-import uniapp.composeapp.generated.resources.Res
-import uniapp.composeapp.generated.resources.StringResource
-import uniapp.composeapp.generated.resources.getString
-import uniapp.composeapp.generated.resources.backend_mat_id_missing
-import uniapp.composeapp.generated.resources.backend_survey_adcod_invalid
-import uniapp.composeapp.generated.resources.backend_survey_course_id_invalid
-import uniapp.composeapp.generated.resources.backend_survey_empty_payload
-import uniapp.composeapp.generated.resources.backend_survey_save_completed
-import uniapp.composeapp.generated.resources.backend_survey_student_id_missing
 
 internal suspend fun RemoteUniBackendServiceEngine.loadSurveyFirstPageByCategory(
     user: BackendUser,

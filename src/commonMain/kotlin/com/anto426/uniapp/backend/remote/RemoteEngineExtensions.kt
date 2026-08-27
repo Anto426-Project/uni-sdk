@@ -56,21 +56,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import uniapp.composeapp.generated.resources.Res
-import uniapp.composeapp.generated.resources.StringResource
-import uniapp.composeapp.generated.resources.getString
-import uniapp.composeapp.generated.resources.backend_content_not_available
-import uniapp.composeapp.generated.resources.backend_login_failed_check_credentials
-import uniapp.composeapp.generated.resources.backend_login_failed_http
-import uniapp.composeapp.generated.resources.backend_moodle_no_data
-import uniapp.composeapp.generated.resources.backend_survey_page_not_found
-import uniapp.composeapp.generated.resources.backend_sync_error
-import uniapp.composeapp.generated.resources.backend_token_session_not_available
-import uniapp.composeapp.generated.resources.backend_transport_booking_error_http
-import uniapp.composeapp.generated.resources.backend_transport_session_expired_login_again
-import uniapp.composeapp.generated.resources.backend_transport_session_expired_retry
-import uniapp.composeapp.generated.resources.backend_update_cineca_error
-import uniapp.composeapp.generated.resources.backend_update_survey_proxy_error
 import kotlin.io.encoding.Base64
 import kotlin.math.abs
 

@@ -16,14 +16,6 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import uniapp.composeapp.generated.resources.Res
-import uniapp.composeapp.generated.resources.StringResource
-import uniapp.composeapp.generated.resources.getString
-import uniapp.composeapp.generated.resources.backend_beta_authorization_denied
-import uniapp.composeapp.generated.resources.backend_beta_enrollment_failed
-import uniapp.composeapp.generated.resources.backend_beta_enrollment_pending
-import uniapp.composeapp.generated.resources.backend_bug_report_submit_failed
-import uniapp.composeapp.generated.resources.backend_bug_report_submit_success
 
 internal suspend fun RemoteUniBackendServiceEngine.loadAppUpdateInfoByCategory(
     currentVersion: String?,

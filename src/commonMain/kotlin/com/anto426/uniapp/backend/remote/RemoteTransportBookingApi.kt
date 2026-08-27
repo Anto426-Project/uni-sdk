@@ -2,24 +2,6 @@ package com.anto426.uniapp.backend
 
 import com.anto426.uniapp.backend.logging.AppLog
 import com.anto426.uniapp.backend.model.BackendUser
-import uniapp.composeapp.generated.resources.Res
-import uniapp.composeapp.generated.resources.StringResource
-import uniapp.composeapp.generated.resources.getString
-import uniapp.composeapp.generated.resources.backend_transport_booking_already_exists
-import uniapp.composeapp.generated.resources.backend_transport_booking_already_exists_roundtrip
-import uniapp.composeapp.generated.resources.backend_transport_booking_date_invalid
-import uniapp.composeapp.generated.resources.backend_transport_booking_direction_invalid
-import uniapp.composeapp.generated.resources.backend_transport_booking_roundtrip_success
-import uniapp.composeapp.generated.resources.backend_transport_booking_route_code_invalid
-import uniapp.composeapp.generated.resources.backend_transport_booking_route_iid_unresolved
-import uniapp.composeapp.generated.resources.backend_transport_booking_success
-import uniapp.composeapp.generated.resources.backend_transport_booking_unsuccessful
-import uniapp.composeapp.generated.resources.backend_transport_booking_unsuccessful_generic
-import uniapp.composeapp.generated.resources.backend_transport_company_default
-import uniapp.composeapp.generated.resources.backend_transport_session_not_available
-import uniapp.composeapp.generated.resources.backend_transport_sid_not_available
-import uniapp.composeapp.generated.resources.backend_transport_student_id_not_available
-import uniapp.composeapp.generated.resources.backend_transport_username_not_available
 
 private const val TRANSPORT_BOOKING_LOG_TAG = "TransportBookingRemote"
 

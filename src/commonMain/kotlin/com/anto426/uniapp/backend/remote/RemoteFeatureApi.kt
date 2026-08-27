@@ -9,16 +9,6 @@ import com.anto426.uniapp.backend.model.isProfessorFeatureRoute
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import uniapp.composeapp.generated.resources.Res
-import uniapp.composeapp.generated.resources.StringResource
-import uniapp.composeapp.generated.resources.getString
-import uniapp.composeapp.generated.resources.backend_attendance_location_too_far
-import uniapp.composeapp.generated.resources.backend_attendance_qr_required
-import uniapp.composeapp.generated.resources.backend_attendance_register_failed
-import uniapp.composeapp.generated.resources.backend_attendance_register_network_error
-import uniapp.composeapp.generated.resources.backend_attendance_register_success
-import uniapp.composeapp.generated.resources.backend_password_missing
-import uniapp.composeapp.generated.resources.backend_token_missing
 
 internal suspend fun RemoteUniBackendServiceEngine.loadFeatureByCategory(
     user: BackendUser,

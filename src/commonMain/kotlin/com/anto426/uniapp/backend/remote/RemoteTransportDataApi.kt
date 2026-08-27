@@ -4,15 +4,6 @@ import com.anto426.uniapp.backend.model.BackendUser
 import com.anto426.uniapp.backend.model.TransportBooking
 import com.anto426.uniapp.backend.model.TransportData
 import com.anto426.uniapp.backend.model.TransportRouteData
-import uniapp.composeapp.generated.resources.Res
-import uniapp.composeapp.generated.resources.StringResource
-import uniapp.composeapp.generated.resources.getString
-import uniapp.composeapp.generated.resources.backend_transport_booking_delete_failed
-import uniapp.composeapp.generated.resources.backend_transport_booking_delete_network_error
-import uniapp.composeapp.generated.resources.backend_transport_booking_delete_success
-import uniapp.composeapp.generated.resources.backend_transport_booking_delete_unsuccessful
-import uniapp.composeapp.generated.resources.backend_transport_booking_id_invalid
-import uniapp.composeapp.generated.resources.backend_transport_session_not_available
 
 internal suspend fun RemoteUniBackendServiceEngine.loadTransportDataByCategory(
     user: BackendUser,
