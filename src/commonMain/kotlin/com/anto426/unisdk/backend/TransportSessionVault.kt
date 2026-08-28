@@ -1,0 +1,69 @@
+package com.anto426.unisdk.backend
+
+import com.anto426.unisdk.transport.InvalidTransportSessionException
+import com.anto426.unisdk.transport.TransportSession
+import com.anto426.unisdk.session.UniSession
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Keeps reverse-engineered PHP session material inside one SDK instance. */
+internal class TransportSessionVault {
+    private val lock = Mutex()
+    private val connectionByCapability = mutableMapOf<TransportSession, TransportConnection>()
+
+    suspend fun register(connection: TransportConnection): TransportSession {
+        require(connection.sessionHandle.isNotBlank()) {
+            "The transport backend returned an empty session"
+        }
+        val capability = TransportSession()
+        lock.withLock {
+            connectionByCapability[capability] = connection
+        }
+        return capability
+    }
+
+    suspend fun resolve(capability: TransportSession): TransportConnection =
+        lock.withLock {
+            connectionByCapability[capability]
+                ?: throw InvalidTransportSessionException()
+        }
+
+    suspend fun invalidate(capability: TransportSession): TransportConnection =
+        lock.withLock {
+            connectionByCapability.remove(capability)
+                ?: throw InvalidTransportSessionException()
+        }
+
+    suspend fun invalidateOwnedBy(owner: UniSession): List<TransportConnection> =
+        lock.withLock {
+            val owned =
+                connectionByCapability
+                    .filterValues { connection -> connection.owner === owner }
+                    .toList()
+            owned.forEach { (capability, _) -> connectionByCapability.remove(capability) }
+            owned.map { (_, connection) -> connection }
+        }
+
+    suspend fun invalidateAll(): List<TransportConnection> =
+        lock.withLock {
+            val connections = connectionByCapability.values.toList()
+            connectionByCapability.clear()
+            connections
+        }
+
+    internal suspend fun activeSessionCount(): Int =
+        lock.withLock { connectionByCapability.size }
+}
+
+internal class TransportConnection(
+    val owner: UniSession,
+    val engine: RemoteUniBackendServiceEngine,
+    val sessionHandle: String,
+) {
+    fun close() {
+        engine.transportDeleteUrlByBookingId.clear()
+        engine.transportCookieByHomeUrl.clear()
+        engine.transportContextBySessionCookie.clear()
+        engine.client.close()
+    }
+}
