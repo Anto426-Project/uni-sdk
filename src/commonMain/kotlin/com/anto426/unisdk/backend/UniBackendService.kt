@@ -1,19 +1,20 @@
 package com.anto426.unisdk.backend
 
-import com.anto426.unisdk.backend.model.AppRoute
 import com.anto426.unisdk.backend.model.AppUpdateInfo
+import com.anto426.unisdk.backend.model.AttendanceRecord
 import com.anto426.unisdk.backend.model.BetaAuthorizationStatus
 import com.anto426.unisdk.backend.model.CareerData
 import com.anto426.unisdk.backend.model.ConnectedDeviceData
 import com.anto426.unisdk.backend.model.CourseSyllabusData
 import com.anto426.unisdk.backend.model.ExamRoundData
-import com.anto426.unisdk.backend.model.FeatureData
 import com.anto426.unisdk.backend.model.LoginCareerOption
-import com.anto426.unisdk.backend.model.ProfessorFeatureData
+import com.anto426.unisdk.backend.model.MoodleOverview
 import com.anto426.unisdk.backend.model.StudentDetailsData
 import com.anto426.unisdk.backend.model.SurveyFirstPageData
 import com.anto426.unisdk.backend.model.SurveySaveRequest
 import com.anto426.unisdk.backend.model.TaxesData
+import com.anto426.unisdk.backend.model.UniversityContact
+import com.anto426.unisdk.backend.model.UniversityNews
 import com.anto426.unisdk.platform.RuntimeLogFilePayload
 import com.anto426.unisdk.transport.TransportService
 import com.anto426.unisdk.session.AuthenticationResult
@@ -68,17 +69,6 @@ interface UniBackendService : TransportService {
         credentials: UniCredentials,
     ): String
 
-    suspend fun loadFeature(
-        session: UniSession,
-        credentials: UniCredentials,
-        route: AppRoute,
-    ): FeatureData
-    suspend fun loadProfessorFeature(
-        session: UniSession,
-        credentials: UniCredentials,
-        route: AppRoute,
-    ): ProfessorFeatureData
-
     suspend fun loadSurveyFirstPage(
         session: UniSession,
         credentials: UniCredentials,
@@ -114,6 +104,26 @@ interface UniBackendService : TransportService {
         deviceLongitude: Double? = null,
         deviceAccuracyMeters: Double? = null,
     ): String
+
+    suspend fun loadAttendanceHistory(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): List<AttendanceRecord>
+
+    suspend fun loadUniversityNews(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): List<UniversityNews>
+
+    suspend fun loadUniversityContacts(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): List<UniversityContact>
+
+    suspend fun loadMoodleOverview(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): MoodleOverview
 
     suspend fun loadAppUpdateInfo(
         currentVersion: String?,

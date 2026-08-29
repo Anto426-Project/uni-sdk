@@ -1,59 +1,12 @@
 package com.anto426.unisdk.backend
 
-import com.anto426.unisdk.backend.model.AppRoute
+import com.anto426.unisdk.backend.remote.profile.*
+import com.anto426.unisdk.backend.remote.update.*
+import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.model.BackendUser
-import com.anto426.unisdk.backend.model.FeatureData
-import com.anto426.unisdk.backend.model.ProfessorFeatureData
-import com.anto426.unisdk.backend.model.asProfessorFeatureRoute
-import com.anto426.unisdk.backend.model.isProfessorFeatureRoute
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-
-internal suspend fun RemoteUniBackendServiceEngine.loadFeatureByCategory(
-    user: BackendUser,
-    route: AppRoute,
-): FeatureData {
-    require(!route.isProfessorFeatureRoute()) {
-        "Professor route ${route.path} must be loaded through the dedicated professor channel."
-    }
-    val (source, payload) = loadFeaturePayload(user, route)
-    val items = extractFeatureItems(payload, route)
-    val outputItems =
-        when (route) {
-            AppRoute.CONTACT,
-            AppRoute.CONTACTS,
-            AppRoute.ATTENDANCE,
-            AppRoute.NEWS,
-            AppRoute.NEWS_ITEM,
-            AppRoute.SUMMARY -> items
-            else -> items.take(30)
-        }
-
-    return FeatureData(
-        source = source,
-        activeItems = outputItems.size,
-        syncMinutes = 0,
-        items = outputItems,
-    )
-}
-
-internal suspend fun RemoteUniBackendServiceEngine.loadProfessorFeatureByCategory(
-    user: BackendUser,
-    route: AppRoute,
-): ProfessorFeatureData {
-    val normalizedRoute = route.asProfessorFeatureRoute()
-    val (source, payload) = loadFeaturePayload(user, normalizedRoute)
-    val items = extractFeatureItems(payload, normalizedRoute)
-
-    return ProfessorFeatureData(
-        route = normalizedRoute,
-        source = source,
-        activeItems = items.size,
-        syncMinutes = 0,
-        items = items,
-    )
-}
 
 internal suspend fun RemoteUniBackendServiceEngine.registerAttendanceByCategory(
     user: BackendUser,
@@ -163,4 +116,3 @@ internal suspend fun RemoteUniBackendServiceEngine.registerAttendanceByCategory(
 private fun localized(resource: StringResource, vararg args: Any): String {
     return getString(resource, *args)
 }
-

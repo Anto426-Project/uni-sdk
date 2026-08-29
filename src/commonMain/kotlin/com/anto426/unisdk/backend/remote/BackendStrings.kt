@@ -16,6 +16,9 @@ fun getString(resource: StringResource, vararg args: Any): String {
     return result
 }
 
+internal fun backendString(resource: StringResource, vararg args: Any): String =
+    getString(resource, *args)
+
 val backend_mat_id_missing = StringResource("Matricola o ID studente mancante.")
 val backend_career_status_regular = StringResource("Regolare")
 val backend_contribution_university = StringResource("Contributo Universitario")

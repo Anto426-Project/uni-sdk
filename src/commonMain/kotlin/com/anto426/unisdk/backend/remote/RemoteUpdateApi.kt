@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.backend.remote.update.*
+import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.model.AppUpdateInfo
 import com.anto426.unisdk.backend.model.BetaAuthorizationStatus
 import com.anto426.unisdk.backend.model.BUG_REPORT_DESCRIPTION_MAX_CHARS

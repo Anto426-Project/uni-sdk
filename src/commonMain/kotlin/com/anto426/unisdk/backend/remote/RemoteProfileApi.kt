@@ -1,5 +1,8 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.backend.remote.profile.*
+import com.anto426.unisdk.backend.remote.auth.*
+import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.backend.model.ConnectedDeviceData
 import com.anto426.unisdk.backend.model.StudentDetailsData

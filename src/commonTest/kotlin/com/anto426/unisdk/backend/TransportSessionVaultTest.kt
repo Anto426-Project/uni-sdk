@@ -63,9 +63,33 @@ class TransportSessionVaultTest {
         assertEquals(0, vault.activeSessionCount())
     }
 
-    private fun testConnection(sessionHandle: String): TransportConnection =
+    @Test
+    fun closingParentSessionInvalidatesOnlyItsTransportCycle() = runTest {
+        val vault = TransportSessionVault()
+        val firstOwner = UniSession()
+        val secondOwner = UniSession()
+        val firstChild =
+            vault.register(testConnection("PHPSESSID=first-child", firstOwner))
+        val secondChild =
+            vault.register(testConnection("PHPSESSID=second-child", firstOwner))
+        val unrelatedChild =
+            vault.register(testConnection("PHPSESSID=unrelated", secondOwner))
+
+        vault.invalidateOwnedBy(firstOwner).forEach(TransportConnection::close)
+
+        assertFailsWith<InvalidTransportSessionException> { vault.resolve(firstChild) }
+        assertFailsWith<InvalidTransportSessionException> { vault.resolve(secondChild) }
+        assertEquals("PHPSESSID=unrelated", vault.resolve(unrelatedChild).sessionHandle)
+        assertEquals(1, vault.activeSessionCount())
+        vault.invalidate(unrelatedChild).close()
+    }
+
+    private fun testConnection(
+        sessionHandle: String,
+        owner: UniSession = UniSession(),
+    ): TransportConnection =
         TransportConnection(
-            owner = UniSession(),
+            owner = owner,
             engine =
                 RemoteUniBackendServiceEngine(
                     HttpClient(MockEngine { respondOk() })

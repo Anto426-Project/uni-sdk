@@ -9,42 +9,63 @@ import kotlinx.coroutines.sync.withLock
 
 internal class UniSessionVault {
     private val lock = Mutex()
-    private val userByCapability = mutableMapOf<UniSession, BackendUser>()
+    private val recordByCapability = mutableMapOf<UniSession, UniSessionRecord>()
 
-    suspend fun register(user: BackendUser): UniSession {
+    suspend fun register(
+        user: BackendUser,
+        engine: RemoteUniBackendServiceEngine,
+    ): UniSession {
         check(user.password.isNullOrEmpty()) { "A Uni session cannot retain a password" }
         check(user.username.isNullOrEmpty()) { "A Uni session cannot retain login credentials" }
         val capability = UniSession()
-        lock.withLock { userByCapability[capability] = user }
+        lock.withLock {
+            recordByCapability[capability] = UniSessionRecord(user = user, engine = engine)
+        }
         return capability
     }
 
     suspend fun resolve(
         session: UniSession,
         credentials: UniCredentials,
-    ): BackendUser {
-        val storedUser =
+    ): ResolvedUniSession {
+        val record =
             lock.withLock {
-                userByCapability[session] ?: throw InvalidUniSessionException()
+                recordByCapability[session] ?: throw InvalidUniSessionException()
             }
-        return storedUser.copy(
-            username = credentials.username,
-            password = credentials.password,
+        return ResolvedUniSession(
+            engine = record.engine,
+            user =
+                record.user.copy(
+                    username = credentials.username,
+                    password = credentials.password,
+                ),
         )
     }
 
     suspend fun profile(session: UniSession): BackendUser =
         lock.withLock {
-            userByCapability[session] ?: throw InvalidUniSessionException()
+            recordByCapability[session]?.user ?: throw InvalidUniSessionException()
         }
 
-    suspend fun invalidate(session: UniSession) {
+    suspend fun invalidate(session: UniSession): UniSessionRecord =
         lock.withLock {
-            userByCapability.remove(session) ?: throw InvalidUniSessionException()
+            recordByCapability.remove(session) ?: throw InvalidUniSessionException()
         }
-    }
 
-    suspend fun invalidateAll() {
-        lock.withLock { userByCapability.clear() }
-    }
+    suspend fun invalidateAll(): List<UniSessionRecord> =
+        lock.withLock {
+            val records = recordByCapability.values.toList()
+            recordByCapability.clear()
+            records
+        }
 }
+
+internal data class UniSessionRecord(
+    val user: BackendUser,
+    val engine: RemoteUniBackendServiceEngine,
+)
+
+internal data class ResolvedUniSession(
+    val user: BackendUser,
+    val engine: RemoteUniBackendServiceEngine,
+)

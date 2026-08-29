@@ -1,6 +1,7 @@
 package com.anto426.unisdk.backend
 
-import com.anto426.unisdk.backend.model.AppRoute
+import com.anto426.unisdk.backend.remote.common.*
+import com.anto426.unisdk.backend.remote.cineca.*
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.backend.model.CareerData
 import com.anto426.unisdk.backend.model.CourseSyllabusData
