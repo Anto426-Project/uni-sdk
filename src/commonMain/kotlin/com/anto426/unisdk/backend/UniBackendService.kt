@@ -2,7 +2,6 @@ package com.anto426.unisdk.backend
 
 import com.anto426.unisdk.backend.model.AppUpdateInfo
 import com.anto426.unisdk.backend.model.AttendanceRecord
-import com.anto426.unisdk.backend.model.BetaAuthorizationStatus
 import com.anto426.unisdk.backend.model.CareerData
 import com.anto426.unisdk.backend.model.ConnectedDeviceData
 import com.anto426.unisdk.backend.model.CourseSyllabusData
@@ -20,12 +19,18 @@ import com.anto426.unisdk.transport.TransportService
 import com.anto426.unisdk.session.AuthenticationResult
 import com.anto426.unisdk.session.UniCredentials
 import com.anto426.unisdk.session.UniSession
+import com.anto426.unisdk.session.UniSessionTicket
+import com.anto426.unisdk.session.SessionResumeResult
 
 interface UniBackendService : TransportService {
     suspend fun login(
         credentials: UniCredentials,
         selectedCareer: LoginCareerOption? = null,
     ): AuthenticationResult
+    suspend fun resumeSession(
+        ticket: UniSessionTicket,
+        credentials: UniCredentials,
+    ): SessionResumeResult
     suspend fun isSessionValid(session: UniSession, credentials: UniCredentials): Boolean
     suspend fun closeSession(session: UniSession)
 
@@ -128,18 +133,8 @@ interface UniBackendService : TransportService {
     suspend fun loadAppUpdateInfo(
         currentVersion: String?,
         currentVersionCode: Int?,
-        deviceUid: String,
-        userId: String? = null,
         preferredUpdateChannel: String? = null,
     ): AppUpdateInfo?
-
-    suspend fun submitBetaEnrollment(
-        appId: String,
-        firstName: String,
-        lastName: String,
-    ): String
-
-    suspend fun loadBetaAuthorizationStatus(appId: String): BetaAuthorizationStatus?
 
     suspend fun submitBugReport(
         appId: String,

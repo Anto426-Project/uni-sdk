@@ -88,6 +88,5 @@ internal object ApiConfig {
     // listener and never carries its server-side credential. The gateway is responsible
     // for authenticating the caller, replacing identity headers and forwarding feedback.
     const val uniappGatewayBase = "https://uniaappauthorization.antobot.info"
-    const val deviceAuthorizationEndpoint = "$uniappGatewayBase/"
     const val feedbackGatewayEndpoint = "$uniappGatewayBase/api/v1/feedback"
 }

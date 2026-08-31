@@ -17,10 +17,4 @@ data class AppUpdateInfo(
     val downloadUrl: String? = null,
     val notes: String? = null,
     val publishedAt: String? = null,
-    val remoteGuardEnabled: Boolean = false,
-    val authorizationEndpoint: String? = null,
-    val isDeviceAuthorized: Boolean? = null,
-    val authorizationMessage: String? = null,
-    val shouldBlockAccess: Boolean = false,
-    val appEnabledByGitFlag: Boolean = true,
 )

@@ -1,5 +1,8 @@
 package com.anto426.unisdk.backend.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 data class AttendanceRecord(
     val id: String?,
     val teachingActivityId: String?,
@@ -17,6 +20,7 @@ data class AttendanceRecord(
     val locationCode: String?,
 )
 
+@Serializable
 data class UniversityNews(
     val id: String?,
     val title: String,
@@ -27,6 +31,7 @@ data class UniversityNews(
     val sourceUrl: String?,
 )
 
+@Serializable
 data class UniversityContact(
     val id: String?,
     val firstName: String?,
@@ -40,6 +45,7 @@ data class UniversityContact(
     val city: String?,
 )
 
+@Serializable
 data class MoodleOverview(
     val source: String,
     val courses: List<MoodleCourse>,
@@ -47,6 +53,7 @@ data class MoodleOverview(
     val resources: List<MoodleResource>,
 )
 
+@Serializable
 data class MoodleCourse(
     val id: String?,
     val fullName: String,
@@ -57,6 +64,7 @@ data class MoodleCourse(
     val url: String?,
 )
 
+@Serializable
 data class MoodleEvent(
     val id: String?,
     val title: String,
@@ -66,6 +74,7 @@ data class MoodleEvent(
     val url: String?,
 )
 
+@Serializable
 data class MoodleResource(
     val id: String?,
     val name: String,

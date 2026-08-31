@@ -18,6 +18,32 @@ class UniSession internal constructor() {
     override fun toString(): String = "UniSession([REDACTED])"
 }
 
+/**
+ * Opaque continuation material for the primary portal session.
+ *
+ * Uni SDK never persists this object. UniApp may export it and store the returned bytes in its
+ * platform secure storage. Transport/PHP session material is never included.
+ */
+class UniSessionTicket private constructor(payload: ByteArray) {
+    private val payload = payload.copyOf()
+
+    fun export(): ByteArray = payload.copyOf()
+
+    override fun toString(): String = "UniSessionTicket([REDACTED])"
+
+    companion object {
+        fun restore(payload: ByteArray): UniSessionTicket {
+            require(payload.isNotEmpty()) { "A session ticket cannot be empty" }
+            require(payload.size <= MAX_TICKET_BYTES) { "The session ticket is too large" }
+            return UniSessionTicket(payload)
+        }
+
+        internal fun create(payload: ByteArray): UniSessionTicket = restore(payload)
+
+        private const val MAX_TICKET_BYTES = 256 * 1024
+    }
+}
+
 class InvalidUniSessionException internal constructor() :
     IllegalStateException("The Uni session is closed or belongs to another SDK instance")
 
@@ -34,6 +60,7 @@ data class UniUserProfile(
 sealed interface AuthenticationResult {
     data class Authenticated(
         val session: UniSession,
+        val ticket: UniSessionTicket,
         val profile: UniUserProfile,
     ) : AuthenticationResult
 
@@ -41,3 +68,16 @@ sealed interface AuthenticationResult {
         val careers: List<LoginCareerOption>,
     ) : AuthenticationResult
 }
+
+sealed interface SessionResumeResult {
+    data class Resumed(
+        val session: UniSession,
+        val ticket: UniSessionTicket,
+        val profile: UniUserProfile,
+    ) : SessionResumeResult
+
+    data object ReauthenticationRequired : SessionResumeResult
+}
+
+class InvalidUniSessionTicketException internal constructor(cause: Throwable? = null) :
+    IllegalArgumentException("The Uni session ticket is malformed or incompatible", cause)

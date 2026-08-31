@@ -7,7 +7,6 @@ import com.anto426.unisdk.backend.remote.moodle.*
 import com.anto426.unisdk.backend.model.AppUpdateInfo
 import com.anto426.unisdk.backend.model.AttendanceRecord
 import com.anto426.unisdk.backend.model.BackendUser
-import com.anto426.unisdk.backend.model.BetaAuthorizationStatus
 import com.anto426.unisdk.backend.model.CareerData
 import com.anto426.unisdk.backend.model.ConnectedDeviceData
 import com.anto426.unisdk.backend.model.CourseSyllabusData
@@ -30,13 +29,14 @@ import com.anto426.unisdk.transport.TransportSession
 import com.anto426.unisdk.session.AuthenticationResult
 import com.anto426.unisdk.session.UniCredentials
 import com.anto426.unisdk.session.UniSession
+import com.anto426.unisdk.session.UniSessionTicket
+import com.anto426.unisdk.session.SessionResumeResult
 import com.anto426.unisdk.session.UniUserProfile
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
-import io.ktor.http.URLBuilder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -130,9 +130,39 @@ class RemoteUniBackendServiceEngine(
                     val session = uniSessionVault.register(storedUser, sessionEngine)
                     AuthenticationResult.Authenticated(
                         session = session,
+                        ticket = UniSessionTicketCodec.encode(storedUser),
                         profile = storedUser.toPublicProfile(),
                     )
                 }
+            }
+        } catch (error: Throwable) {
+            sessionEngine.client.close()
+            throw error
+        }
+    }
+
+    override suspend fun resumeSession(
+        ticket: UniSessionTicket,
+        credentials: UniCredentials,
+    ): SessionResumeResult {
+        val storedUser = UniSessionTicketCodec.decode(ticket)
+        val sessionEngine = RemoteUniBackendServiceEngine(createDefaultBackendHttpClient())
+        val callUser =
+            storedUser.copy(
+                username = credentials.username,
+                password = credentials.password,
+            )
+        return try {
+            if (!sessionEngine.isSessionValidByCategory(callUser)) {
+                sessionEngine.client.close()
+                SessionResumeResult.ReauthenticationRequired
+            } else {
+                val session = uniSessionVault.register(storedUser, sessionEngine)
+                SessionResumeResult.Resumed(
+                    session = session,
+                    ticket = UniSessionTicketCodec.encode(storedUser),
+                    profile = storedUser.toPublicProfile(),
+                )
             }
         } catch (error: Throwable) {
             sessionEngine.client.close()
@@ -821,26 +851,13 @@ class RemoteUniBackendServiceEngine(
     override suspend fun loadAppUpdateInfo(
         currentVersion: String?,
         currentVersionCode: Int?,
-        deviceUid: String,
-        userId: String?,
         preferredUpdateChannel: String?,
     ): AppUpdateInfo? =
         loadAppUpdateInfoByCategory(
             currentVersion = currentVersion,
             currentVersionCode = currentVersionCode,
-            deviceUid = deviceUid,
-            userId = userId,
             preferredUpdateChannel = preferredUpdateChannel,
         )
-
-    override suspend fun submitBetaEnrollment(
-        appId: String,
-        firstName: String,
-        lastName: String,
-    ): String = submitBetaEnrollmentByCategory(appId, firstName, lastName)
-
-    override suspend fun loadBetaAuthorizationStatus(appId: String): BetaAuthorizationStatus? =
-        loadBetaAuthorizationStatusByCategory(appId)
 
     override suspend fun submitBugReport(
         appId: String,
@@ -863,69 +880,6 @@ class RemoteUniBackendServiceEngine(
             runtimeLogFile = runtimeLogFile,
         )
 
-    internal suspend fun requestAuthorizationDecision(
-        endpoint: String,
-        deviceUid: String,
-        userId: String?,
-        appVersion: String?,
-        channel: String,
-        track: String,
-    ): AuthorizationDecisionResponse? {
-        val url =
-            URLBuilder(endpoint)
-                .apply {
-                    parameters.append("uid", deviceUid)
-                    parameters.append("device_uid", deviceUid)
-                    userId?.takeIf { it.isNotBlank() }?.let {
-                        parameters.append("userId", it)
-                        parameters.append("user_id", it)
-                    }
-                    appVersion?.takeIf { it.isNotBlank() }?.let {
-                        parameters.append("version", it)
-                        parameters.append("app_version", it)
-                    }
-                    parameters.append("channel", channel)
-                    parameters.append("track", track)
-                }
-                .buildString()
-
-        val payload = getGenericJson(url) as? JsonObject ?: return null
-        val decision =
-            payload.firstBoolean(
-                "authorized",
-                "isAuthorized",
-                "is_authorized",
-                "allow",
-                "allowed",
-                "enabled",
-            )
-                ?: payload.firstString("status", "result", "esito")
-                    ?.trim()
-                    ?.lowercase()
-                    ?.let {
-                        it == "ok" ||
-                                it == "authorized" ||
-                                it == "allowed" ||
-                                it == "allow" ||
-                                it == "1" ||
-                                it == "true"
-                    }
-
-        val message =
-            payload.firstString(
-                "message",
-                "messaggio",
-                "reason",
-                "detail",
-                "description",
-            )
-
-        return AuthorizationDecisionResponse(
-            isAuthorized = decision,
-            message = message,
-        )
-    }
-
     internal suspend fun getGenericJson(url: String): JsonElement? {
         val response =
             client.get(url) {
@@ -937,35 +891,6 @@ class RemoteUniBackendServiceEngine(
             return null
         }
         return parseJson(response.bodyAsText())
-    }
-
-    internal data class AuthorizationDecisionResponse(
-        val isAuthorized: Boolean?,
-        val message: String?,
-    )
-
-    internal fun resolveFullNameParts(
-        firstName: String?,
-        lastName: String?,
-        fullName: String?,
-    ): Pair<String?, String?> {
-        val normalizedFirst = firstName?.trim()?.takeIf { it.isNotBlank() }
-        val normalizedLast = lastName?.trim()?.takeIf { it.isNotBlank() }
-        if (normalizedFirst != null && normalizedLast != null) {
-            return normalizedFirst to normalizedLast
-        }
-
-        val normalizedFull =
-            fullName?.trim()?.takeIf { it.isNotBlank() } ?: return normalizedFirst to normalizedLast
-        val parts = normalizedFull.split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (parts.isEmpty()) {
-            return normalizedFirst to normalizedLast
-        }
-
-        val parsedFirst = normalizedFirst ?: parts.firstOrNull()
-        val parsedLast =
-            normalizedLast ?: parts.drop(1).joinToString(" ").trim().takeIf { it.isNotBlank() }
-        return parsedFirst to parsedLast
     }
 
     override suspend fun loadSurveyFirstPage(

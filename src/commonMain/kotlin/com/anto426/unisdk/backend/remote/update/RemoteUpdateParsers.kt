@@ -98,20 +98,9 @@ internal fun RemoteUniBackendServiceEngine.isInstalledVersionBelowMinimum(
     installedVersion: String?,
     minSupportedVersion: String?,
 ): Boolean {
-    val installed = versionTopThreeDigitsAsFloat(installedVersion) ?: return false
-    val minimum = versionTopThreeDigitsAsFloat(minSupportedVersion) ?: return false
-    return minimum > installed
-}
-
-private fun RemoteUniBackendServiceEngine.versionTopThreeDigitsAsFloat(raw: String?): Float? {
-    val digits =
-        raw?.trim()
-            ?.filter { it.isDigit() }
-            ?.take(3)
-            ?.padEnd(3, '0')
-            ?.takeIf { it.isNotBlank() }
-            ?: return null
-    return digits.toFloatOrNull()
+    val installed = installedVersion?.trim()?.takeIf { it.any(Char::isDigit) } ?: return false
+    val minimum = minSupportedVersion?.trim()?.takeIf { it.any(Char::isDigit) } ?: return false
+    return compareSemanticVersion(installed, minimum) < 0
 }
 
 internal fun RemoteUniBackendServiceEngine.normalizeUpdateTrack(raw: String?): String {
