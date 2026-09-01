@@ -7,13 +7,15 @@ import com.anto426.unisdk.backend.model.ConnectedDeviceData
 import com.anto426.unisdk.backend.model.CourseSyllabusData
 import com.anto426.unisdk.backend.model.ExamRoundData
 import com.anto426.unisdk.backend.model.LoginCareerOption
-import com.anto426.unisdk.backend.model.MoodleOverview
+import com.anto426.unisdk.backend.model.StudyPlanData
+import com.anto426.unisdk.backend.model.SurveyCourseData
 import com.anto426.unisdk.backend.model.StudentDetailsData
 import com.anto426.unisdk.backend.model.SurveyFirstPageData
 import com.anto426.unisdk.backend.model.SurveySaveRequest
 import com.anto426.unisdk.backend.model.TaxesData
 import com.anto426.unisdk.backend.model.UniversityContact
 import com.anto426.unisdk.backend.model.UniversityNews
+import com.anto426.unisdk.backend.model.ProfessorDashboardData
 import com.anto426.unisdk.platform.RuntimeLogFilePayload
 import com.anto426.unisdk.transport.TransportService
 import com.anto426.unisdk.session.AuthenticationResult
@@ -35,6 +37,11 @@ interface UniBackendService : TransportService {
     suspend fun closeSession(session: UniSession)
 
     suspend fun loadCareer(session: UniSession, credentials: UniCredentials): CareerData
+    suspend fun loadStudyPlan(session: UniSession, credentials: UniCredentials): StudyPlanData
+    suspend fun loadProfessorDashboard(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): ProfessorDashboardData
 
     suspend fun loadExamRounds(session: UniSession, credentials: UniCredentials): List<ExamRoundData>
     suspend fun loadCourseSyllabus(
@@ -59,6 +66,11 @@ interface UniBackendService : TransportService {
         session: UniSession,
         credentials: UniCredentials,
     ): StudentDetailsData
+    suspend fun loadProfileImage(
+        session: UniSession,
+        credentials: UniCredentials,
+        source: String,
+    ): ByteArray
 
     suspend fun loadConnectedDevices(
         session: UniSession,
@@ -80,6 +92,11 @@ interface UniBackendService : TransportService {
         courseId: String,
         tagList: String,
     ): SurveyFirstPageData
+
+    suspend fun loadSurveyCourses(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): List<SurveyCourseData>
 
     suspend fun loadSurveyQuestions(
         session: UniSession,
@@ -124,11 +141,6 @@ interface UniBackendService : TransportService {
         session: UniSession,
         credentials: UniCredentials,
     ): List<UniversityContact>
-
-    suspend fun loadMoodleOverview(
-        session: UniSession,
-        credentials: UniCredentials,
-    ): MoodleOverview
 
     suspend fun loadAppUpdateInfo(
         currentVersion: String?,

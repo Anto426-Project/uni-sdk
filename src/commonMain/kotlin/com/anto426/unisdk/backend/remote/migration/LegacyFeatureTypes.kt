@@ -1,10 +1,26 @@
 package com.anto426.unisdk.backend.remote.migration
 
+import com.anto426.unisdk.backend.model.ProfessorCommissionMember
+import com.anto426.unisdk.backend.model.ProfessorDetailField
+import com.anto426.unisdk.backend.model.ProfessorExamBooking
+
 internal data class LegacyFeatureItem(
     val title: String,
     val subtitle: String? = null,
     val detail: String? = null,
     val adsceId: String? = null,
+    val code: String? = null,
+    val cfu: Int? = null,
+    val year: Int? = null,
+    val completed: Boolean? = null,
+    val enabled: Boolean? = null,
+    val category: String? = null,
+    val date: String? = null,
+    val tagList: String? = null,
+    val professor: String? = null,
+    val professorFields: List<ProfessorDetailField> = emptyList(),
+    val professorCommission: List<ProfessorCommissionMember> = emptyList(),
+    val professorBookings: List<ProfessorExamBooking> = emptyList(),
 )
 
 internal enum class LegacyFeatureRoute {
@@ -33,7 +49,6 @@ internal enum class LegacyFeatureRoute {
     TIMETABLE,
     NEWS,
     NEWS_ITEM,
-    ONLINE_SERVICES,
     CONTACT,
     CONTACTS,
     REMINDER,

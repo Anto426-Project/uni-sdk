@@ -6,6 +6,7 @@ import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.backend.model.ConnectedDeviceData
 import com.anto426.unisdk.backend.model.StudentDetailsData
+import com.anto426.unisdk.platform.currentAppVersionName
 import com.anto426.unisdk.platform.currentDeviceModelName
 import com.anto426.unisdk.platform.currentOsVersionLabel
 
@@ -83,7 +84,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadConnectedDevicesByCategor
                         .distinctBy { item -> item.toString() }
                         .filter { item -> isLikelyConnectedDeviceObject(item) }
 
-        return candidates
+        val parsedDevices = candidates
                 .map { item ->
                         val model =
                                 normalizeDeviceField(
@@ -169,6 +170,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadConnectedDevicesByCategor
                                                         localOsVersion,
                                                         ignoreCase = true,
                                                 ) == true)
+                        val isCurrentFromPayload = item.isExplicitCurrentDevice()
 
                         ConnectedDeviceData(
                                 lastLogin = normalizeDateTime(lastLoginRaw) ?: lastLoginRaw ?: "-",
@@ -186,13 +188,34 @@ internal suspend fun RemoteUniBackendServiceEngine.loadConnectedDevicesByCategor
                                 manufacturer = manufacturer,
                                 token = normalizedToken,
                                 virtual = item.firstString("virtual", "isVirtual"),
-                                isCurrentDevice = isCurrentByToken || isCurrentByFingerprint,
+                                isCurrentDevice =
+                                        isCurrentFromPayload || isCurrentByToken || isCurrentByFingerprint,
                         )
                 }
                 .distinctBy { device ->
                         "${device.token}|${device.lastLogin}|${device.model}|${device.osVersion}"
                 }
-                .sortedByDescending { parseDateTimeForSort(it.lastLogin) }
+
+        val devicesWithCurrentSession =
+                if (parsedDevices.any(ConnectedDeviceData::isCurrentDevice) || localToken == null) {
+                        parsedDevices
+                } else {
+                        parsedDevices +
+                                ConnectedDeviceData(
+                                        lastLogin = "-",
+                                        model = localModel,
+                                        osVersion = localOsVersion,
+                                        appVersion = currentAppVersionName().trim().takeIf { it.isNotBlank() },
+                                        platform = localPlatform,
+                                        token = localToken,
+                                        isCurrentDevice = true,
+                                )
+                }
+
+        return devicesWithCurrentSession.sortedWith(
+                compareByDescending<ConnectedDeviceData> { it.isCurrentDevice }
+                        .thenByDescending { parseDateTimeForSort(it.lastLogin) }
+        )
 }
 
 internal suspend fun RemoteUniBackendServiceEngine.disconnectDeviceByCategory(

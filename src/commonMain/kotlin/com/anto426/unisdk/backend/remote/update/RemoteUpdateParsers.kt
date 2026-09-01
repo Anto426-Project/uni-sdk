@@ -6,7 +6,6 @@ import com.anto426.unisdk.backend.remote.auth.*
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.remote.professor.*
 import com.anto426.unisdk.backend.remote.legacy.*
-import com.anto426.unisdk.backend.remote.moodle.*
 import com.anto426.unisdk.backend.logging.AppLog
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.backend.model.CareerExamData

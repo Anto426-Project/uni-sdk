@@ -5,7 +5,6 @@ import com.anto426.unisdk.backend.remote.auth.*
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.remote.professor.*
 import com.anto426.unisdk.backend.remote.legacy.*
-import com.anto426.unisdk.backend.remote.moodle.*
 import com.anto426.unisdk.backend.logging.AppLog
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.backend.model.CareerExamData
@@ -62,6 +61,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.io.encoding.Base64
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal suspend fun RemoteUniBackendServiceEngine.loadBookedExamRoundFromInfo(
     user: BackendUser,
@@ -442,8 +442,12 @@ private fun RemoteUniBackendServiceEngine.scoreCareerAveragesObject(item: JsonOb
     if (item.firstString(
             "mediaPonderata",
             "media_ponderata",
+            "mediaPond",
+            "media_pond",
             "mediaAritmetica",
             "media_aritmetica",
+            "mediaArit",
+            "media_arit",
             "averageWeighted",
             "averageArithmetic",
             "average",
@@ -487,6 +491,12 @@ private fun RemoteUniBackendServiceEngine.scoreCareerAveragesObject(item: JsonOb
             "baseVotoLaurea",
             "base_voto_laurea",
             "baseLaurea",
+            "base110",
+            "base_110",
+            "base30",
+            "base_30",
+            "degreeBase",
+            "graduationBase",
             "votoLaurea",
             "voto_laurea",
         ) != null
@@ -502,20 +512,31 @@ private fun RemoteUniBackendServiceEngine.scoreCareerAveragesObject(item: JsonOb
     return score
 }
 
-internal fun RemoteUniBackendServiceEngine.resolveCareerDegreeBase(averageObject: JsonObject?): String? {
-    val source = averageObject ?: return null
-    val rawBase =
-        source.firstString(
+internal fun RemoteUniBackendServiceEngine.resolveCareerDegreeBase(
+    averageObject: JsonObject?,
+    fallbackAverage: String? = null,
+): String? {
+    val source = averageObject
+    val baseOn110 =
+        source?.firstString(
+            "base110",
+            "base_110",
             "baseVotoLaurea",
             "base_voto_laurea",
             "baseLaurea",
+            "degreeBase",
+            "graduationBase",
             "votoLaurea",
             "voto_laurea",
         )
             ?.trim()
             ?.takeIf { it.isNotBlank() && it != "-" }
+    val baseOn30 =
+        source?.firstString("base30", "base_30")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && it != "-" }
     val maxBase =
-        source.firstInt(
+        source?.firstInt(
             "baseVotoLaureaMax",
             "base_voto_laurea_max",
             "maxVotoLaurea",
@@ -527,19 +548,35 @@ internal fun RemoteUniBackendServiceEngine.resolveCareerDegreeBase(averageObject
         )
             ?.takeIf { it > 0 }
 
-    if (rawBase == null) {
-        return null
+    val explicitBase = baseOn110 ?: baseOn30
+    val explicitValue = explicitBase.academicDecimalOrNull()
+    val inlineScale = explicitBase
+        ?.substringAfter('/', missingDelimiterValue = "")
+        .academicDecimalOrNull()
+    val explicitScale = inlineScale ?: when {
+        baseOn30 != null -> 30.0
+        maxBase != null -> maxBase.toDouble()
+        else -> 110.0
     }
-    if (rawBase.contains("/")) {
-        return rawBase
+
+    if (explicitValue != null && explicitValue > 0.0 && explicitScale > 0.0) {
+        return (explicitValue / explicitScale * 110.0).toCareerDisplayNumber()
     }
-    val numericToken =
-        Regex("""\d+(?:[.,]\d+)?""").find(rawBase)?.value?.replace(",", ".")
-    if (numericToken != null && maxBase != null) {
-        return "$numericToken/$maxBase"
-    }
-    return rawBase
+
+    val average = fallbackAverage.academicDecimalOrNull()
+    return average
+        ?.takeIf { it in 18.0..30.0 }
+        ?.let { (it / 30.0 * 110.0).toCareerDisplayNumber() }
 }
+
+private fun String?.academicDecimalOrNull(): Double? =
+    this
+        ?.let { Regex("""\d+(?:[.,]\d+)?""").find(it)?.value }
+        ?.replace(",", ".")
+        ?.toDoubleOrNull()
+
+private fun Double.toCareerDisplayNumber(): String =
+    ((this * 100.0).roundToInt() / 100.0).toString().removeSuffix(".0")
 
 internal fun RemoteUniBackendServiceEngine.extractCareerYearFromLines(lines: List<JsonObject>): String? {
     val maxYear =

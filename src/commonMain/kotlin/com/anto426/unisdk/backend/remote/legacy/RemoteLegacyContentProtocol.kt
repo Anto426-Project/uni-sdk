@@ -4,7 +4,6 @@ import com.anto426.unisdk.backend.remote.migration.LegacyFeatureItem
 import com.anto426.unisdk.backend.remote.migration.extractGenericFeatureItems
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.*
-import com.anto426.unisdk.backend.remote.moodle.*
 import com.anto426.unisdk.backend.logging.AppLog
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.backend.model.AttendanceRecord

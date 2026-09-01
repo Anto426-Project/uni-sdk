@@ -6,7 +6,6 @@ import com.anto426.unisdk.backend.remote.auth.*
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.remote.professor.*
 import com.anto426.unisdk.backend.remote.legacy.*
-import com.anto426.unisdk.backend.remote.moodle.*
 import com.anto426.unisdk.backend.logging.AppLog
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.backend.model.CareerExamData
@@ -258,10 +257,6 @@ internal suspend fun RemoteUniBackendServiceEngine.loadFeaturePayload(
             "SYNC" to loadFeatureFromSync(user, SyncServiceId.REMINDER)
         }
 
-        LegacyFeatureRoute.ONLINE_SERVICES -> {
-            loadMoodlePayload(user)
-        }
-
         LegacyFeatureRoute.TUTORIAL -> {
             "SYNC" to loadFeatureFromSync(user, SyncServiceId.NEWS_UNIVERSITY)
         }
@@ -283,7 +278,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadFeaturePayload(
     }
 }
 
-private suspend fun RemoteUniBackendServiceEngine.loadStudyPlanSummaryPayload(user: BackendUser): JsonElement? {
+internal suspend fun RemoteUniBackendServiceEngine.loadStudyPlanSummaryPayload(user: BackendUser): JsonElement? {
     val librettoItems =
         user.matId
             ?.let { matId ->
@@ -508,7 +503,7 @@ private suspend fun RemoteUniBackendServiceEngine.loadGithubCreditsPayload(): Js
     }
 }
 
-private suspend fun RemoteUniBackendServiceEngine.loadSurveyPayload(user: BackendUser): JsonElement? {
+internal suspend fun RemoteUniBackendServiceEngine.loadSurveyPayload(user: BackendUser): JsonElement? {
     val syncPayload =
         runCatching { loadFeatureFromSync(user, SyncServiceId.SURVEYS) }.getOrNull()
 
@@ -575,7 +570,6 @@ internal fun RemoteUniBackendServiceEngine.extractFeatureItems(
 
         LegacyFeatureRoute.AVERAGES, LegacyFeatureRoute.STATISTICS -> extractAveragesItems(payload)
         LegacyFeatureRoute.CREDITS -> extractCreditsItems(payload)
-        LegacyFeatureRoute.ONLINE_SERVICES -> extractMoodleItems(payload)
         LegacyFeatureRoute.TEACHINGS -> extractProfessorTeachingsItems(payload)
         LegacyFeatureRoute.THESIS, LegacyFeatureRoute.THESIS_DETAILS -> extractProfessorThesisItems(payload)
         LegacyFeatureRoute.REPORTS_SEARCH -> extractProfessorReportsItems(payload)
@@ -772,6 +766,11 @@ private fun RemoteUniBackendServiceEngine.extractSurveyItems(payload: JsonElemen
                 subtitle = status,
                 detail = detail,
                 adsceId = courseId,
+                code = item.firstString("adCod", "courseCode", "codice") ?: courseId,
+                completed = isCompiled,
+                enabled = isEnabled,
+                tagList = tags,
+                professor = professor,
             )
         }
     return if (items.isNotEmpty()) items else extractGenericFeatureItems(payload)
@@ -1184,6 +1183,11 @@ private fun RemoteUniBackendServiceEngine.extractStudyPlanItems(payload: JsonEle
                 subtitle = subtitle,
                 detail = detail,
                 adsceId = syllabusRefId,
+                cfu = cfu,
+                year = year?.filter(Char::isDigit)?.toIntOrNull(),
+                completed = passedWithRating || passedWithJudgement || passedWithState,
+                category = category,
+                date = date,
             )
         }
     if (rawItems.isEmpty()) {

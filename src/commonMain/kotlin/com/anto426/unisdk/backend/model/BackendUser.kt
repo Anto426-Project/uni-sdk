@@ -150,21 +150,14 @@ internal fun buildCareerSessionKey(
     degreeName: String? = null,
     departmentName: String? = null,
 ): String {
-    val professorStableParts =
-        listOf(
-            if (careerType == BackendCareerType.PROFESSOR || !teacherId.isNullOrBlank()) {
-                "professor"
-            } else {
-                null
-            },
+    if (careerType == BackendCareerType.PROFESSOR || !teacherId.isNullOrBlank()) {
+        return listOf(
+            "professor",
             teacherId.normalizedCareerPart(),
-            cdsId.normalizedCareerPart(),
             dipId.normalizedCareerPart(),
             degreeName.normalizedCareerPart(),
             departmentName.normalizedCareerPart(),
-        ).filterNotNull()
-    if (professorStableParts.isNotEmpty()) {
-        return professorStableParts.joinToString("|")
+        ).filterNotNull().joinToString("|")
     }
 
     val stableParts =

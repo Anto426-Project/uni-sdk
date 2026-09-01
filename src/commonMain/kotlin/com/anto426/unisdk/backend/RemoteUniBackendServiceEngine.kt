@@ -3,7 +3,7 @@ package com.anto426.unisdk.backend
 import com.anto426.unisdk.backend.remote.auth.*
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.remote.legacy.*
-import com.anto426.unisdk.backend.remote.moodle.*
+import com.anto426.unisdk.backend.remote.profile.*
 import com.anto426.unisdk.backend.model.AppUpdateInfo
 import com.anto426.unisdk.backend.model.AttendanceRecord
 import com.anto426.unisdk.backend.model.BackendUser
@@ -13,7 +13,8 @@ import com.anto426.unisdk.backend.model.CourseSyllabusData
 import com.anto426.unisdk.backend.model.ExamRoundData
 import com.anto426.unisdk.backend.model.LoginCareerOption
 import com.anto426.unisdk.backend.model.LoginOutcome
-import com.anto426.unisdk.backend.model.MoodleOverview
+import com.anto426.unisdk.backend.model.StudyPlanData
+import com.anto426.unisdk.backend.model.SurveyCourseData
 import com.anto426.unisdk.backend.model.StudentDetailsData
 import com.anto426.unisdk.backend.model.SurveyFirstPageData
 import com.anto426.unisdk.backend.model.SurveySaveRequest
@@ -30,6 +31,9 @@ import com.anto426.unisdk.session.AuthenticationResult
 import com.anto426.unisdk.session.UniCredentials
 import com.anto426.unisdk.session.UniSession
 import com.anto426.unisdk.session.UniSessionTicket
+import com.anto426.unisdk.session.UniCareerProfile
+import com.anto426.unisdk.backend.model.ProfessorDashboardData
+import com.anto426.unisdk.backend.remote.professor.loadProfessorDashboardByCategory
 import com.anto426.unisdk.session.SessionResumeResult
 import com.anto426.unisdk.session.UniUserProfile
 import io.ktor.client.HttpClient
@@ -202,6 +206,27 @@ class RemoteUniBackendServiceEngine(
             email = email,
             photoUrl = photoUrl,
             isGuest = isGuest,
+            activeProfileId = resolvedActiveCareerKey,
+            profiles =
+                careers
+                    .ifEmpty { listOf(currentCareerSession()) }
+                    .map { career ->
+                        UniCareerProfile(
+                            profileId = career.key,
+                            displayName = career.displayName,
+                            degreeName = career.degreeName,
+                            matricola = career.matricola,
+                            matId = career.matId,
+                            stuId = career.stuId,
+                            anaId = career.anaId,
+                            cdsId = career.cdsId,
+                            dipId = career.dipId,
+                            departmentName = career.departmentName,
+                            teacherId = career.teacherId,
+                            type = career.type,
+                        )
+                    },
+            activeProfileType = activeCareerType,
         )
 
     override suspend fun loadCareer(
@@ -210,6 +235,22 @@ class RemoteUniBackendServiceEngine(
     ): CareerData {
         val resolved = resolveSession(session, credentials)
         return resolved.engine.loadCareerByCategory(resolved.user)
+    }
+
+    override suspend fun loadProfessorDashboard(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): ProfessorDashboardData {
+        val resolved = resolveSession(session, credentials)
+        return resolved.engine.loadProfessorDashboardByCategory(resolved.user)
+    }
+
+    override suspend fun loadStudyPlan(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): StudyPlanData {
+        val resolved = resolveSession(session, credentials)
+        return resolved.engine.loadStudyPlanByCategory(resolved.user)
     }
 
     override suspend fun loadExamRounds(
@@ -773,6 +814,15 @@ class RemoteUniBackendServiceEngine(
         return resolved.engine.loadStudentDetailsByCategory(resolved.user)
     }
 
+    override suspend fun loadProfileImage(
+        session: UniSession,
+        credentials: UniCredentials,
+        source: String,
+    ): ByteArray {
+        val resolved = resolveSession(session, credentials)
+        return loadProfileImageBySource(source)
+    }
+
     override suspend fun loadConnectedDevices(
         session: UniSession,
         credentials: UniCredentials,
@@ -840,14 +890,6 @@ class RemoteUniBackendServiceEngine(
         return resolved.engine.loadUniversityContactsByCategory(resolved.user)
     }
 
-    override suspend fun loadMoodleOverview(
-        session: UniSession,
-        credentials: UniCredentials,
-    ): MoodleOverview {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadMoodleOverviewByCategory(resolved.user)
-    }
-
     override suspend fun loadAppUpdateInfo(
         currentVersion: String?,
         currentVersionCode: Int?,
@@ -905,6 +947,14 @@ class RemoteUniBackendServiceEngine(
             courseId,
             tagList,
         )
+    }
+
+    override suspend fun loadSurveyCourses(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): List<SurveyCourseData> {
+        val resolved = resolveSession(session, credentials)
+        return resolved.engine.loadSurveyCoursesByCategory(resolved.user)
     }
 
     override suspend fun loadSurveyQuestions(

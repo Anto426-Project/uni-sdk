@@ -6,7 +6,6 @@ import com.anto426.unisdk.backend.remote.auth.*
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.remote.professor.*
 import com.anto426.unisdk.backend.remote.legacy.*
-import com.anto426.unisdk.backend.remote.moodle.*
 import com.anto426.unisdk.backend.logging.AppLog
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.backend.model.CareerExamData
@@ -69,12 +68,28 @@ private const val DEVICE_INFO_SYNC_DEBOUNCE_MILLIS = 1_500L
 private var lastDeviceInfoSyncAttemptEpochMillis: Long = 0L
 private var lastDeviceInfoSyncToken: String? = null
 
+internal fun JsonObject.isExplicitCurrentDevice(): Boolean =
+    firstBoolean(
+        "isCurrentDevice",
+        "isCurrent",
+        "currentDevice",
+        "current",
+        "thisDevice",
+        "attuale",
+        "corrente",
+    ) == true ||
+        firstString("sessionStatus", "deviceStatus", "stato")
+            ?.trim()
+            ?.lowercase() in setOf("current", "active-current", "corrente", "attuale")
+
 internal fun RemoteUniBackendServiceEngine.isLikelyConnectedDeviceObject(item: JsonObject): Boolean {
-    return item.firstString(
+    val sessionToken = item.firstString(
         "token",
         "sessionToken",
         "session_token",
         "logoutToken",
+    )
+    val deviceIdentity = item.firstString(
         "model",
         "modello",
         "os_version",
@@ -85,13 +100,30 @@ internal fun RemoteUniBackendServiceEngine.isLikelyConnectedDeviceObject(item: J
         "versioneApp",
         "platform",
         "manufacturer",
+    )
+    val sessionMetadata = item.firstString(
         "matricola",
         "serialCode",
         "ultimo_accesso",
         "lastLogin",
         "last_login",
         "virtual",
-    ) != null
+    )
+    val hasCurrentMarker = item.keys.any {
+        it in setOf(
+            "isCurrentDevice",
+            "isCurrent",
+            "currentDevice",
+            "current",
+            "thisDevice",
+            "attuale",
+            "corrente",
+            "sessionStatus",
+            "deviceStatus",
+            "stato",
+        )
+    }
+    return sessionToken != null || deviceIdentity != null && (sessionMetadata != null || hasCurrentMarker)
 }
 
 internal fun RemoteUniBackendServiceEngine.normalizeDeviceField(raw: String?): String? {

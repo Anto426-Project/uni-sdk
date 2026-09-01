@@ -35,7 +35,6 @@ val backend_exam_booking_unavailable = StringResource("Prenotazione non disponib
 val backend_exam_cancel_success = StringResource("Prenotazione appello cancellata con successo.")
 val backend_exam_cancel_unavailable = StringResource("Cancellazione prenotazione non riuscita.")
 val backend_ana_id_missing = StringResource("ID anagrafica mancante.")
-val backend_moodle_no_data = StringResource("Nessun dato Moodle disponibile.")
 val backend_transport_booking_error_http = StringResource("Errore trasporto HTTP: %1\$s")
 val backend_transport_session_expired_retry = StringResource("Sessione trasporto scaduta, riprova.")
 val backend_transport_session_expired_login_again = StringResource("Sessione trasporto scaduta, effettua nuovamente il login.")
@@ -131,7 +130,6 @@ object Res {
         val backend_exam_cancel_success = com.anto426.unisdk.backend.backend_exam_cancel_success
         val backend_exam_cancel_unavailable = com.anto426.unisdk.backend.backend_exam_cancel_unavailable
         val backend_ana_id_missing = com.anto426.unisdk.backend.backend_ana_id_missing
-        val backend_moodle_no_data = com.anto426.unisdk.backend.backend_moodle_no_data
         val backend_transport_booking_error_http = com.anto426.unisdk.backend.backend_transport_booking_error_http
         val backend_transport_session_expired_retry = com.anto426.unisdk.backend.backend_transport_session_expired_retry
         val backend_transport_session_expired_login_again = com.anto426.unisdk.backend.backend_transport_session_expired_login_again

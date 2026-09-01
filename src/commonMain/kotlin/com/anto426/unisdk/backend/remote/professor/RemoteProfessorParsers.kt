@@ -6,13 +6,15 @@ import com.anto426.unisdk.backend.remote.cineca.*
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.backend.remote.legacy.*
-import com.anto426.unisdk.backend.remote.moodle.*
 import com.anto426.unisdk.backend.logging.AppLog
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.backend.model.CareerExamData
 import com.anto426.unisdk.backend.model.ExamRoundBookingState
 import com.anto426.unisdk.backend.model.ExamRoundData
 import com.anto426.unisdk.backend.model.LoginCareerOption
+import com.anto426.unisdk.backend.model.ProfessorCommissionMember
+import com.anto426.unisdk.backend.model.ProfessorDetailField
+import com.anto426.unisdk.backend.model.ProfessorExamBooking
 import com.anto426.unisdk.backend.model.SurveyAnswerBodyDto
 import com.anto426.unisdk.backend.model.SurveyAnswerOptionData
 import com.anto426.unisdk.backend.model.SurveyFirstPageData
@@ -846,6 +848,8 @@ internal fun RemoteUniBackendServiceEngine.extractProfessorExamRoundsItemsV2(pay
                             "Nessuna Prenotazione"
                         }
                 val notes = item.firstString("notes", "note", "NOTES")
+                val structuredCommission = extractProfessorCommissionMembers(item, commission)
+                val structuredBookings = extractProfessorExamBookings(item)
                 val adsceId =
                     item.firstString("adsceId", "ADSCE_ID", "adId", "AD_ID", "adCod", "AD_COD")
                         ?: item.objectOrNull("chiaveADContestualizzata")
@@ -889,6 +893,27 @@ internal fun RemoteUniBackendServiceEngine.extractProfessorExamRoundsItemsV2(pay
                                 "Note" to notes,
                             ),
                         adsceId = adsceId,
+                        code = code,
+                        date = dateTime,
+                        professorFields =
+                            professorDetailFields(
+                                "Insegnamento" to title,
+                                "Descrizione" to
+                                    description?.takeUnless { it.equals(title, ignoreCase = true) },
+                                "Codice" to code,
+                                "CdS" to courseOfStudy,
+                                "Ruolo" to role,
+                                "Data" to dateTime,
+                                "Prenotabile" to bookableWindow,
+                                "Verbalizzazione" to verbalization,
+                                "Tipo appello" to examType,
+                                "Stato" to status,
+                                "Prenotati" to totalRegistrations.toString(),
+                                "Verbali" to totalReports.toString(),
+                                "Note" to notes,
+                            ),
+                        professorCommission = structuredCommission,
+                        professorBookings = structuredBookings,
                     ),
                 )
             }
@@ -903,6 +928,92 @@ internal fun RemoteUniBackendServiceEngine.extractProfessorExamRoundsItemsV2(pay
 
     return items.ifEmpty { extractGenericFeatureItems(payload) }
 }
+
+private fun RemoteUniBackendServiceEngine.professorDetailFields(
+    vararg fields: Pair<String, String?>,
+): List<ProfessorDetailField> =
+    fields.mapNotNull { (label, value) ->
+        value?.trim()?.takeIf(String::isNotBlank)?.let { ProfessorDetailField(label, it) }
+    }
+
+private fun RemoteUniBackendServiceEngine.extractProfessorCommissionMembers(
+    item: JsonObject,
+    fallback: String,
+): List<ProfessorCommissionMember> {
+    val nested =
+        professorNestedObjects(
+            item,
+            "commissione",
+            "commission",
+            "commissionMembers",
+            "membriCommissione",
+            "commissioneMembri",
+        )
+            .mapNotNull { member ->
+                val displayName =
+                    member.firstString("displayName", "nominativo", "docente", "fullName", "nomeCompleto")
+                        ?: listOfNotNull(
+                            member.firstString("nome", "name", "firstName"),
+                            member.firstString("cognome", "surname", "lastName"),
+                        ).joinToString(" ").ifBlank { null }
+                displayName?.trim()?.takeIf(String::isNotBlank)?.let { name ->
+                    ProfessorCommissionMember(
+                        displayName = name,
+                        role = member.firstString("ruolo", "role", "roleDescription", "tipoMembro"),
+                    )
+                }
+            }
+            .distinctBy { member -> member.displayName.lowercase() to member.role.orEmpty().lowercase() }
+    if (nested.isNotEmpty()) return nested
+    if (fallback.equals("Nessuna Commissione", ignoreCase = true)) return emptyList()
+    return fallback
+        .split(Regex("[;\\n]+"))
+        .map(String::trim)
+        .filter(String::isNotBlank)
+        .map { ProfessorCommissionMember(displayName = it) }
+}
+
+private fun RemoteUniBackendServiceEngine.extractProfessorExamBookings(
+    item: JsonObject,
+): List<ProfessorExamBooking> =
+    professorNestedObjects(
+        item,
+        "prenotazioni",
+        "bookings",
+        "reservations",
+        "iscritti",
+        "studentiPrenotati",
+        "bookedStudents",
+    )
+        .mapNotNull { booking ->
+            val matricola =
+                booking.firstString("MATRICOLA", "matricola", "serialCode", "studentId")
+                    ?.trim()
+                    ?.takeIf(String::isNotBlank)
+            val studentName =
+                booking.firstString("displayName", "nominativo", "studentName", "fullName")
+                    ?: listOfNotNull(
+                        booking.firstString("COGNOME", "cognome", "surname", "lastName"),
+                        booking.firstString("NOME", "nome", "name", "firstName"),
+                    ).joinToString(" ").ifBlank { null }
+            val grade =
+                booking.firstString("VOTO", "voto", "grade", "rating", "esito", "outcome")
+                    ?.trim()
+                    ?.takeIf(String::isNotBlank)
+            if (studentName.isNullOrBlank()) return@mapNotNull null
+            ProfessorExamBooking(
+                matricola = matricola,
+                studentName = studentName.trim(),
+                grade = grade,
+            )
+        }
+        .distinctBy { booking -> booking.matricola.orEmpty() to booking.studentName.lowercase() }
+
+private fun RemoteUniBackendServiceEngine.professorNestedObjects(
+    item: JsonObject,
+    vararg keys: String,
+): List<JsonObject> =
+    keys.flatMap { key -> extractObjectsDeep(item[key]) }
 
 private fun RemoteUniBackendServiceEngine.buildProfessorDetailText(vararg fields: Pair<String, String?>): String? {
     return fields

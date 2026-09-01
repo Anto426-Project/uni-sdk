@@ -2,12 +2,17 @@ package com.anto426.unisdk.backend
 
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.remote.cineca.*
+import com.anto426.unisdk.backend.remote.migration.LegacyFeatureRoute
+import com.anto426.unisdk.backend.remote.migration.extractFeatureItems
+import com.anto426.unisdk.backend.remote.migration.loadStudyPlanSummaryPayload
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.backend.model.CareerData
 import com.anto426.unisdk.backend.model.CourseSyllabusData
 import com.anto426.unisdk.backend.model.ExamRoundData
 import com.anto426.unisdk.backend.model.TaxInstallmentData
 import com.anto426.unisdk.backend.model.TaxesData
+import com.anto426.unisdk.backend.model.StudyPlanCourseData
+import com.anto426.unisdk.backend.model.StudyPlanData
 import com.anto426.unisdk.backend.model.mergeExamRoundSnapshots
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -65,8 +70,12 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCareerByCategory(user: Ba
         averageObject?.firstString(
             "mediaPonderata",
             "media_ponderata",
+            "mediaPond",
+            "media_pond",
             "mediaAritmetica",
             "media_aritmetica",
+            "mediaArit",
+            "media_arit",
             "averageWeighted",
             "averageArithmetic",
             "average",
@@ -74,7 +83,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCareerByCategory(user: Ba
             "media",
         )
             ?: computeCareerAverageFromLines(lineItems)?.toString()
-    val degreeBaseValue = resolveCareerDegreeBase(averageObject)
+    val degreeBaseValue = resolveCareerDegreeBase(averageObject, averageValue)
     val currentYear =
         averageObject?.firstString(
             "annoCorso",
@@ -121,6 +130,27 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCareerByCategory(user: Ba
                 ?: localized(Res.string.backend_career_status_regular),
         exams = exams,
     )
+}
+
+internal suspend fun RemoteUniBackendServiceEngine.loadStudyPlanByCategory(user: BackendUser): StudyPlanData {
+    val payload = loadStudyPlanSummaryPayload(user)
+    val courses =
+        extractFeatureItems(payload, LegacyFeatureRoute.SUMMARY)
+            .map { item ->
+                StudyPlanCourseData(
+                    title = item.title,
+                    cfu = item.cfu,
+                    year = item.year,
+                    completed = item.completed == true,
+                    adsceId = item.adsceId,
+                    category = item.category,
+                    completionDate = item.date,
+                )
+            }
+            .distinctBy { course ->
+                listOf(course.adsceId, course.title, course.year?.toString()).joinToString("|")
+            }
+    return StudyPlanData(courses)
 }
 
 internal suspend fun RemoteUniBackendServiceEngine.loadExamRoundsByCategory(

@@ -1,6 +1,7 @@
 package com.anto426.unisdk.session
 
 import com.anto426.unisdk.backend.model.LoginCareerOption
+import com.anto426.unisdk.backend.model.BackendCareerType
 
 /** One-shot credentials supplied and owned by UniApp. Uni SDK never persists this object. */
 class UniCredentials(
@@ -55,6 +56,25 @@ data class UniUserProfile(
     val email: String?,
     val photoUrl: String?,
     val isGuest: Boolean,
+    val activeProfileId: String? = null,
+    val profiles: List<UniCareerProfile> = emptyList(),
+    val activeProfileType: BackendCareerType = BackendCareerType.STUDENT,
+)
+
+/** A student career or professor profile belonging to one university identity. */
+data class UniCareerProfile(
+    val profileId: String,
+    val displayName: String,
+    val degreeName: String,
+    val matricola: String? = null,
+    val matId: String? = null,
+    val stuId: String? = null,
+    val anaId: String? = null,
+    val cdsId: String? = null,
+    val dipId: String? = null,
+    val departmentName: String? = null,
+    val teacherId: String? = null,
+    val type: BackendCareerType = BackendCareerType.STUDENT,
 )
 
 sealed interface AuthenticationResult {

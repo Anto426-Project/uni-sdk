@@ -35,14 +35,6 @@ internal object ApiConfig {
     const val surveySaveProxyEndpoint = "$syncProxyBase/surveys/save/{courseId}"
     const val notificationTokenProxyEndpoint = "$syncProxyBase/notificationToken"
 
-    // Moodle URLs
-    const val moodleBase = "https://learn.unimol.it"
-    const val moodleTokenEndpoint = "$moodleBase/login/token.php"
-    const val moodleRestEndpoint = "$moodleBase/webservice/rest/server.php"
-    const val moodleMyEndpoint = "$moodleBase/my/"
-    const val moodleAjaxEndpoint = "$moodleBase/lib/ajax/service.php"
-    const val moodleMobileService = "moodle_mobile_app"
-
     // Transport URLs
     const val transportBase = "https://trasporti.unimol.it"
     const val transportHomeEndpoint = "$transportBase/"

@@ -5,7 +5,6 @@ import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.remote.professor.*
 import com.anto426.unisdk.backend.remote.legacy.*
-import com.anto426.unisdk.backend.remote.moodle.*
 import com.anto426.unisdk.backend.logging.AppLog
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.backend.model.CareerExamData
@@ -344,17 +343,7 @@ internal fun RemoteUniBackendServiceEngine.extractCareerOptions(
     return careersArray
         .mapNotNull { it as? JsonObject }
         .map { candidate -> toLoginCareerOption(candidate, fallbackUsername) }
-        .distinctBy { candidate ->
-            listOf(
-                candidate.type.name,
-                candidate.teacherId.orEmpty(),
-                candidate.matricola.orEmpty(),
-                candidate.matId.orEmpty(),
-                candidate.stuId.orEmpty(),
-                candidate.cdsId.orEmpty(),
-                candidate.dipId.orEmpty(),
-            ).joinToString("|")
-        }
+        .distinctBy(LoginCareerOption::profileId)
 }
 
 internal fun RemoteUniBackendServiceEngine.isExplicitSessionInvalidPayload(payload: JsonElement?): Boolean {
