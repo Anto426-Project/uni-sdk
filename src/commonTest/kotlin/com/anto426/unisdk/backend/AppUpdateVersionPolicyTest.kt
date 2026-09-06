@@ -62,4 +62,38 @@ class AppUpdateVersionPolicyTest {
         service.close()
         client.close()
     }
+    @Test
+    fun mandatoryUsesSelectedChannelAndNeverForcesADowngrade() = runTest {
+        val client = HttpClient(MockEngine { respond("""{
+          "channels": {
+            "stable": {"release": {"latestVersion":"1.5.2", "mandatory":true}},
+            "beta": {"release": {"latestVersion":"1.8.9-beta", "latestVersionCode":199,
+              "minSupportedVersion":"1.8.5-beta", "minSupportedVersionCode":195, "mandatory":true}}
+          }
+        }""", HttpStatusCode.OK) })
+        val service = RemoteUniBackendService(client)
+        try {
+            val outdated = service.loadAppUpdateInfo("1.8.8-beta", 198, "beta")!!
+            assertTrue(outdated.isUpdateAvailable)
+            assertTrue(outdated.isMandatory)
+            val newer = service.loadAppUpdateInfo("2.0", 200, "beta")!!
+            assertFalse(newer.isUpdateAvailable)
+            assertFalse(newer.isMandatory)
+        } finally { service.close(); client.close() }
+    }
+
+    @Test
+    fun minimumBuildCodeTakesPriorityOverMarketingVersion() = runTest {
+        val client = HttpClient(MockEngine { respond("""{
+          "latestVersion":"3.0", "latestVersionCode":201, "minSupportedVersion":"2.5",
+          "minSupportedVersionCode":195, "mandatory":false
+        }""", HttpStatusCode.OK) })
+        val service = RemoteUniBackendService(client)
+        try {
+            val info = service.loadAppUpdateInfo("2.0", 200, "stable")!!
+            assertTrue(info.isUpdateAvailable)
+            assertFalse(info.isMandatory)
+        } finally { service.close(); client.close() }
+    }
+
 }

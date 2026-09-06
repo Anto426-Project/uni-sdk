@@ -16,7 +16,6 @@ import com.anto426.unisdk.backend.model.TaxesData
 import com.anto426.unisdk.backend.model.UniversityContact
 import com.anto426.unisdk.backend.model.UniversityNews
 import com.anto426.unisdk.backend.model.ProfessorDashboardData
-import com.anto426.unisdk.platform.RuntimeLogFilePayload
 import com.anto426.unisdk.transport.TransportService
 import com.anto426.unisdk.session.AuthenticationResult
 import com.anto426.unisdk.session.UniCredentials
@@ -148,14 +147,4 @@ interface UniBackendService : TransportService {
         preferredUpdateChannel: String? = null,
     ): AppUpdateInfo?
 
-    suspend fun submitBugReport(
-        appId: String,
-        appVersion: String?,
-        userId: String?,
-        fullName: String?,
-        title: String,
-        description: String,
-        runtimeLogs: String? = null,
-        runtimeLogFile: RuntimeLogFilePayload? = null,
-    ): String
 }

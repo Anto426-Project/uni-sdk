@@ -72,13 +72,8 @@ internal object ApiConfig {
 
     // GitHub & Credits
     const val githubApiBase = "https://api.github.com"
-    const val creditsCreatorUsername = "Anto426"
+    const val creditsCreatorUsername = com.anto426.unisdk.platform.ProjectInfo.authorLogin
     const val appUpdateManifestEndpoint =
         "https://raw.githubusercontent.com/Anto426-Project/UniappUpstream/refs/heads/main/update.json"
 
-    // UniApp public gateway. The mobile client never calls the private UniApp Server
-    // listener and never carries its server-side credential. The gateway is responsible
-    // for authenticating the caller, replacing identity headers and forwarding feedback.
-    const val uniappGatewayBase = "https://uniaappauthorization.antobot.info"
-    const val feedbackGatewayEndpoint = "$uniappGatewayBase/api/v1/feedback"
 }

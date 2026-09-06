@@ -23,7 +23,22 @@ expect fun currentDeviceModelName(): String?
 expect fun currentOsVersionLabel(): String?
 expect fun currentAppVersionName(): String
 expect fun currentDeviceAuthorizationUid(): String?
-expect fun currentPushNotificationsToken(): String?
+private var pushNotificationsTokenProvider: () -> String? = { null }
+
+fun currentPushNotificationsToken(): String? = pushNotificationsTokenProvider()
+
+/**
+ * Installs the app-owned token provider without making the SDK persist notification tokens.
+ * The returned callback unregisters only this exact provider instance.
+ */
+fun registerPushNotificationsTokenProvider(provider: () -> String?): () -> Unit {
+    pushNotificationsTokenProvider = provider
+    return {
+        if (pushNotificationsTokenProvider === provider) {
+            pushNotificationsTokenProvider = { null }
+        }
+    }
+}
 expect fun cachePushSessionToken(token: String?)
 expect fun currentAppBuildTrack(): String
 expect fun resolvePreferredApkDownloadUrl(defaultUrl: String?, downloadUrlsByAbi: Map<String, String>): String?

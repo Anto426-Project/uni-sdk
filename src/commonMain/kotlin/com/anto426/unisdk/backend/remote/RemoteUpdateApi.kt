@@ -3,35 +3,29 @@ package com.anto426.unisdk.backend
 import com.anto426.unisdk.backend.remote.update.*
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.model.AppUpdateInfo
-import com.anto426.unisdk.backend.model.BUG_REPORT_DESCRIPTION_MAX_CHARS
-import com.anto426.unisdk.backend.model.BUG_REPORT_TITLE_MAX_CHARS
-import com.anto426.unisdk.platform.RuntimeLogFilePayload
-import com.anto426.unisdk.platform.takeLastRuntimeLogBytes
+import com.anto426.unisdk.platform.AppInfoProvider
 import com.anto426.unisdk.platform.currentAppBuildTrack
 import com.anto426.unisdk.platform.resolvePreferredApkDownloadUrl
-import com.anto426.unisdk.platform.resolveCompilationUpdateChannel
 import com.anto426.unisdk.platform.resolvePreferredUpdateChannel
-import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 internal suspend fun RemoteUniBackendServiceEngine.loadAppUpdateInfoByCategory(
     currentVersion: String?,
     currentVersionCode: Int?,
     preferredUpdateChannel: String?,
 ): AppUpdateInfo? {
-    val payload =
-        getPublicJson(ApiConfig.appUpdateManifestEndpoint) as? JsonObject
-            ?: return null
+    val root = getPublicJson(ApiConfig.appUpdateManifestEndpoint) as? JsonObject ?: return null
+    val platform = AppInfoProvider.current.platform
+    val platformPayload = root.objectOrNull("platforms")?.objectOrNull(platform)
+    // Legacy manifests describe Android APK builds only. Never compare those codes with iOS.
+    val payload = platformPayload ?: if (platform == "ios") return null else root
 
     val requestedChannel =
         resolvePreferredUpdateChannel(
             preferredChannel = preferredUpdateChannel,
             currentVersion = currentVersion,
         )
-    val policyChannel = resolveCompilationUpdateChannel()
+    val policyChannel = requestedChannel
     val track = normalizeUpdateTrack(currentAppBuildTrack())
     val policyPayload =
         resolveScopedUpdatePayload(payload, channel = policyChannel, track = track)
@@ -87,7 +81,6 @@ internal suspend fun RemoteUniBackendServiceEngine.loadAppUpdateInfoByCategory(
             "build_number",
         )
             ?: policyLatestVersionCode
-    val effectivePolicyLatestVersionCode = policyLatestVersionCode ?: latestVersionCode
     val minSupportedVersion =
         policyPayload
             .firstString(
@@ -120,13 +113,6 @@ internal suspend fun RemoteUniBackendServiceEngine.loadAppUpdateInfoByCategory(
             latestVersion = latestVersion,
             latestVersionCode = latestVersionCode,
         )
-    val policyUpdateFlag =
-        isInstalledBuildBelowLatest(
-            installedVersion = currentVersion,
-            installedVersionCode = currentVersionCode,
-            latestVersion = policyLatestVersion ?: latestVersion,
-            latestVersionCode = effectivePolicyLatestVersionCode,
-        )
     val forceFromManifest =
         policyPayload.firstBoolean(
             "mandatory",
@@ -135,13 +121,11 @@ internal suspend fun RemoteUniBackendServiceEngine.loadAppUpdateInfoByCategory(
             "required",
         ) == true
     val forcedByMinVersion =
-        isInstalledVersionCodeBelowMinimum(
-            installedVersionCode = currentVersionCode,
-            minSupportedVersionCode = minSupportedVersionCode,
-        ) || isInstalledVersionBelowMinimum(
-            installedVersion = currentVersion,
-            minSupportedVersion = minSupportedVersion,
-        )
+        if (currentVersionCode != null && currentVersionCode > 0 && minSupportedVersionCode != null && minSupportedVersionCode > 0) {
+            isInstalledVersionCodeBelowMinimum(currentVersionCode, minSupportedVersionCode)
+        } else {
+            isInstalledVersionBelowMinimum(currentVersion, minSupportedVersion)
+        }
     val fallbackDownloadUrl =
         updatePayload.firstString(
             "downloadUrl",
@@ -178,7 +162,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadAppUpdateInfoByCategory(
         minSupportedVersionCode = minSupportedVersionCode,
         isUpdateAvailable = updateFlag,
         isMandatory =
-            forcedByMinVersion || (forceFromManifest && policyUpdateFlag),
+            updateFlag && (forcedByMinVersion || forceFromManifest),
         downloadUrl = resolvedDownloadUrl,
         notes =
             updatePayload.firstString(
@@ -194,97 +178,6 @@ internal suspend fun RemoteUniBackendServiceEngine.loadAppUpdateInfoByCategory(
                 "date",
             ),
     )
-}
-
-internal suspend fun RemoteUniBackendServiceEngine.submitBugReportByCategory(
-    appId: String,
-    appVersion: String?,
-    userId: String?,
-    fullName: String?,
-    title: String,
-    description: String,
-    runtimeLogs: String? = null,
-    runtimeLogFile: RuntimeLogFilePayload? = null,
-): String {
-    val payload =
-        buildFeedbackGatewayPayload(
-            appId = appId,
-            appVersion = appVersion,
-            userId = userId,
-            fullName = fullName,
-            title = title,
-            description = description,
-            runtimeLogs = runtimeLogs,
-            runtimeLogFile = runtimeLogFile,
-        )
-
-    // This is the public, unprivileged gateway boundary. Only the trusted gateway may
-    // add x-uniapp-api-secret and x-uniapp-discord-user-id before forwarding the request
-    // to UniApp Server's private POST /api/v1/feedback endpoint.
-    val response = postJson(ApiConfig.feedbackGatewayEndpoint, payload)
-    val root = response.payload as? JsonObject
-    val receipt = root?.objectOrNull("data")
-    val accepted =
-        response.statusCode in 200..299 &&
-            root?.firstString("status") == "ok" &&
-            !receipt?.firstString("reference").isNullOrBlank()
-    if (!accepted) {
-        throw IllegalStateException(
-            root?.firstString("message", "messaggio", "error", "errore")
-                ?: localized(Res.string.backend_bug_report_submit_failed)
-        )
-    }
-
-    return root.firstString("message", "messaggio", "detail")
-        ?: localized(Res.string.backend_bug_report_submit_success)
-}
-
-@OptIn(ExperimentalEncodingApi::class)
-internal fun buildFeedbackGatewayPayload(
-    appId: String,
-    appVersion: String?,
-    userId: String?,
-    fullName: String?,
-    title: String,
-    description: String,
-    runtimeLogs: String? = null,
-    runtimeLogFile: RuntimeLogFilePayload? = null,
-): JsonObject = buildJsonObject {
-    val normalizedTitle = title.trim()
-    val normalizedDescription = description.trim()
-    require(normalizedTitle.isNotBlank()) { "Feedback title is required." }
-    require(normalizedTitle.length <= BUG_REPORT_TITLE_MAX_CHARS) {
-        "Feedback title exceeds $BUG_REPORT_TITLE_MAX_CHARS characters."
-    }
-    require(normalizedDescription.isNotBlank()) { "Feedback description is required." }
-    require(normalizedDescription.length <= BUG_REPORT_DESCRIPTION_MAX_CHARS) {
-        "Feedback description exceeds $BUG_REPORT_DESCRIPTION_MAX_CHARS characters."
-    }
-
-    put("appId", appId)
-    appVersion?.trim()?.takeIf { it.isNotBlank() }?.let { put("appVersion", it) }
-    userId?.trim()?.takeIf { it.isNotBlank() }?.let { put("userId", it) }
-    fullName?.trim()?.takeIf { it.isNotBlank() }?.let { put("fullName", it) }
-    put("title", normalizedTitle)
-    put("description", normalizedDescription)
-    put("source", "uniapp")
-
-    val fallbackRuntimeLog =
-        runtimeLogs
-            ?.takeIf { it.isNotBlank() }
-            ?.let { logs ->
-                val boundedBytes = logs.encodeToByteArray().takeLastRuntimeLogBytes()
-                RuntimeLogFilePayload(
-                    fileName = "runtime-log.txt",
-                    mimeType = "text/plain",
-                    contentBytes = boundedBytes,
-                )
-            }
-    (runtimeLogFile ?: fallbackRuntimeLog)?.let { log ->
-        put("runtimeLogBase64", Base64.encode(log.contentBytes))
-        put("runtimeLogFileName", log.fileName)
-        put("runtimeLogMimeType", log.mimeType)
-    }
 }
 
 private fun isInstalledVersionCodeBelowMinimum(
@@ -314,8 +207,4 @@ private fun RemoteUniBackendServiceEngine.isInstalledBuildBelowLatest(
     val installed = installedVersion?.trim()?.takeIf { it.any(Char::isDigit) } ?: return false
     val latest = latestVersion?.trim()?.takeIf { it.any(Char::isDigit) } ?: return false
     return compareSemanticVersion(installed, latest) < 0
-}
-
-private fun localized(resource: StringResource, vararg args: Any): String {
-    return getString(resource, *args)
 }

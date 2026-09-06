@@ -10,20 +10,18 @@ actual fun currentDeviceModelName(): String? = UIDevice.currentDevice.model
 
 actual fun currentOsVersionLabel(): String? = "${UIDevice.currentDevice.systemName} ${UIDevice.currentDevice.systemVersion}"
 
-actual fun currentAppVersionName(): String = "2.0.0"
+actual fun currentAppVersionName(): String = AppInfoProvider.current.versionName
 
 actual fun currentDeviceAuthorizationUid(): String? = null
 
-actual fun currentPushNotificationsToken(): String? = null
-
 actual fun cachePushSessionToken(token: String?) {}
 
-actual fun currentAppBuildTrack(): String = APP_TRACK_RELEASE
+actual fun currentAppBuildTrack(): String = AppInfoProvider.current.buildType
 
 actual fun resolvePreferredApkDownloadUrl(defaultUrl: String?, downloadUrlsByAbi: Map<String, String>): String? =
-    defaultUrl ?: downloadUrlsByAbi.values.firstOrNull()
+    AppInfoProvider.current.appStoreUrl
 
-actual fun resolveCompilationUpdateChannel(): String = APP_CHANNEL_STABLE
+actual fun resolveCompilationUpdateChannel(): String = AppInfoProvider.current.releaseChannel
 
 actual fun resolvePreferredUpdateChannel(preferredChannel: String?, currentVersion: String?): String =
     preferredChannel ?: APP_CHANNEL_STABLE

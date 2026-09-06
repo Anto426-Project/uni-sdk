@@ -21,7 +21,6 @@ import com.anto426.unisdk.backend.model.SurveySaveRequest
 import com.anto426.unisdk.backend.model.TaxesData
 import com.anto426.unisdk.backend.model.UniversityContact
 import com.anto426.unisdk.backend.model.UniversityNews
-import com.anto426.unisdk.platform.RuntimeLogFilePayload
 import com.anto426.unisdk.transport.TransportActionResult
 import com.anto426.unisdk.transport.TransportBookingRequest
 import com.anto426.unisdk.transport.TransportData
@@ -899,27 +898,6 @@ class RemoteUniBackendServiceEngine(
             currentVersion = currentVersion,
             currentVersionCode = currentVersionCode,
             preferredUpdateChannel = preferredUpdateChannel,
-        )
-
-    override suspend fun submitBugReport(
-        appId: String,
-        appVersion: String?,
-        userId: String?,
-        fullName: String?,
-        title: String,
-        description: String,
-        runtimeLogs: String?,
-        runtimeLogFile: RuntimeLogFilePayload?,
-    ): String =
-        submitBugReportByCategory(
-            appId = appId,
-            appVersion = appVersion,
-            userId = userId,
-            fullName = fullName,
-            title = title,
-            description = description,
-            runtimeLogs = runtimeLogs,
-            runtimeLogFile = runtimeLogFile,
         )
 
     internal suspend fun getGenericJson(url: String): JsonElement? {
