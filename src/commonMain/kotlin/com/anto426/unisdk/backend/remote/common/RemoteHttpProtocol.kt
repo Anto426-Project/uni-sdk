@@ -1,6 +1,5 @@
 package com.anto426.unisdk.backend.remote.common
 
-import com.anto426.unisdk.backend.remote.profile.updateDeviceInfoIfNeeded
 import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.backend.remote.professor.*
 import com.anto426.unisdk.backend.remote.legacy.*
@@ -125,7 +124,6 @@ internal suspend fun RemoteUniBackendServiceEngine.getSyncJson(
     serviceId: Int,
     params: JsonElement = JsonNull,
 ): JsonElement? {
-    runCatching { updateDeviceInfoIfNeeded(user) }
     val token =
         user.token ?: throw IllegalStateException("Token mancante nella sessione.")
     val password =
@@ -158,7 +156,6 @@ internal suspend fun RemoteUniBackendServiceEngine.getCinecaJson(
     pathParams: Map<String, String> = emptyMap(),
     queryParams: Map<String, String?> = emptyMap(),
 ): JsonElement? {
-    runCatching { updateDeviceInfoIfNeeded(user) }
     val username =
         user.cinecaUsername?.trim()?.takeIf { it.isNotBlank() }
             ?: user.username
@@ -246,7 +243,6 @@ internal suspend fun RemoteUniBackendServiceEngine.getSurveyProxyJson(
     pathParams: Map<String, String> = emptyMap(),
     queryParams: Map<String, String?> = emptyMap(),
 ): JsonElement? {
-    runCatching { updateDeviceInfoIfNeeded(user) }
     val endpoint = expandEndpoint(endpointTemplate, pathParams)
     val url =
         URLBuilder(endpoint)
@@ -282,7 +278,6 @@ internal suspend fun RemoteUniBackendServiceEngine.putSurveyProxyJson(
     pathParams: Map<String, String>,
     payload: JsonObject,
 ): HttpJsonResponse {
-    runCatching { updateDeviceInfoIfNeeded(user) }
     val endpoint = expandEndpoint(endpointTemplate, pathParams)
     return putJson(endpoint, payload, headers = buildSurveyProxyHeaders(user))
 }
