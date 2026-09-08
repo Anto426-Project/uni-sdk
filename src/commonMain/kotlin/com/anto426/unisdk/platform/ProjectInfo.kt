@@ -14,24 +14,20 @@ object ProjectInfo {
 
     /** Creates a browser draft; publication is performed by the user on GitHub. */
     fun bugReportUrl(info: AppInfo = AppInfoProvider.current): String {
-        val body = buildString {
-            appendLine("## Problema")
-            appendLine("Descrivi il problema senza inserire credenziali o dati personali.")
-            appendLine("\n## Passaggi per riprodurlo\n1. ")
-            appendLine("\n## Comportamento atteso\n")
-            appendLine("## Versioni")
-            appendLine("- UniApp: ${info.versionName} (${info.versionCode ?: "unknown"})")
-            appendLine("- Piattaforma: ${info.platform}; ${info.osVersion}")
-            appendLine("- Build: ${info.buildType}; ${info.sourceRevision.take(12)}")
+        val versions = buildString {
+            appendLine("UniApp ${info.versionName} (${info.versionCode ?: "unknown"})")
+            appendLine("${info.platform}; ${info.osVersion}")
+            appendLine("${info.buildType}; ${info.sourceRevision.take(12)}")
             info.modules.forEach { module ->
-                appendLine("- ${module.name}: ${module.version} (${module.revision.take(12)}${if (module.hasLocalChanges) "; local changes" else ""})")
+                appendLine("${module.name}: ${module.version} (${module.revision.take(12)}${if (module.hasLocalChanges) "; local changes" else ""})")
             }
-            appendLine("\nLa segnalazione è pubblica. Rivedi il testo e gli eventuali allegati prima di pubblicare.")
         }
         return URLBuilder().apply {
             takeFrom("$issuesUrl/new")
             parameters.append("title", "[Bug]: ")
-            parameters.append("body", body)
+            parameters.append("template", "bug_report.yml")
+            parameters.append("versions", versions)
+            parameters.append("platform", if (info.platform == "ios") "iOS" else "Android")
         }.buildString()
     }
 }

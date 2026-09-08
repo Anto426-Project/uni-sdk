@@ -14,11 +14,12 @@ class ProjectInfoTest {
         )))
         assertEquals("github.com", url.host)
         assertEquals("/Anto426-Project/uniapp/issues/new", url.encodedPath)
-        val body = url.parameters["body"]!!
+        val body = url.parameters["versions"]!!
         assertTrue(body.contains("2.0-beta (200)"))
         assertTrue(body.contains("uni-sdk: 1.0.0 (abcdef123456; local changes)"))
         assertFalse(body.contains("private-installation-identifier"))
         assertFalse(body.contains("private-device-name"))
-        assertTrue(body.contains("pubblica"))
+        assertEquals("bug_report.yml", url.parameters["template"])
+        assertEquals("Android", url.parameters["platform"])
     }
 }
