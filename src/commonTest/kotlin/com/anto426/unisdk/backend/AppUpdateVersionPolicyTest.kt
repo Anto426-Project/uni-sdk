@@ -63,17 +63,17 @@ class AppUpdateVersionPolicyTest {
         client.close()
     }
     @Test
-    fun mandatoryUsesSelectedChannelAndNeverForcesADowngrade() = runTest {
+    fun legacyBetaPreferenceMigratesToSingleReleaseWithoutDowngrading() = runTest {
         val client = HttpClient(MockEngine { respond("""{
           "channels": {
-            "stable": {"release": {"latestVersion":"1.5.2", "mandatory":true}},
-            "beta": {"release": {"latestVersion":"1.8.9-beta", "latestVersionCode":199,
-              "minSupportedVersion":"1.8.5-beta", "minSupportedVersionCode":195, "mandatory":true}}
+            "stable": {"release": {"latestVersion":"1.8.9", "latestVersionCode":199,
+              "minSupportedVersion":"1.8.5", "minSupportedVersionCode":195, "mandatory":true}}
           }
         }""", HttpStatusCode.OK) })
         val service = RemoteUniBackendService(client)
         try {
             val outdated = service.loadAppUpdateInfo("1.8.8-beta", 198, "beta")!!
+            assertEquals("stable", outdated.channel)
             assertTrue(outdated.isUpdateAvailable)
             assertTrue(outdated.isMandatory)
             val newer = service.loadAppUpdateInfo("2.0", 200, "beta")!!

@@ -19,7 +19,7 @@ data class AppInfo(
     val modules: List<AppModuleInfo> = emptyList(),
 ) {
     val buildType: String get() = if (isDebuggable) APP_TRACK_DEBUG else APP_TRACK_RELEASE
-    val releaseChannel: String get() = if (versionName.contains("beta", ignoreCase = true)) APP_CHANNEL_BETA else APP_CHANNEL_STABLE
+    val releaseChannel: String get() = APP_CHANNEL_STABLE
     fun module(name: String): AppModuleInfo? = modules.firstOrNull { it.name == name }
 }
 

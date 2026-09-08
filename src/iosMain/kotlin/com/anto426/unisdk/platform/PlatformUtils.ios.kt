@@ -24,4 +24,4 @@ actual fun resolvePreferredApkDownloadUrl(defaultUrl: String?, downloadUrlsByAbi
 actual fun resolveCompilationUpdateChannel(): String = AppInfoProvider.current.releaseChannel
 
 actual fun resolvePreferredUpdateChannel(preferredChannel: String?, currentVersion: String?): String =
-    preferredChannel ?: APP_CHANNEL_STABLE
+    APP_CHANNEL_STABLE

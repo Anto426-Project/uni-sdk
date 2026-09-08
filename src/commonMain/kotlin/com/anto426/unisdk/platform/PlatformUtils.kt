@@ -1,7 +1,6 @@
 package com.anto426.unisdk.platform
 
 
-const val APP_CHANNEL_BETA = "beta"
 const val APP_CHANNEL_STABLE = "stable"
 const val APP_TRACK_DEBUG = "debug"
 const val APP_TRACK_RELEASE = "release"
