@@ -8,26 +8,21 @@ plugins {
     `maven-publish`
 }
 
-afterEvaluate {
-    publishing {
-        repositories {
-            maven {
-                name = "GitHubPackages"
-                url = uri("https://maven.pkg.github.com/Anto426-Project/uni-sdk")
-                credentials {
-                    username = providers.environmentVariable("GITHUB_ACTOR").orNull
-                    password = providers.environmentVariable("GITHUB_TOKEN").orNull
-                }
-            }
+publishing {
+    repositories {
+        maven {
+            name = "Staging"
+            url = uri(rootProject.layout.buildDirectory.dir("maven-repository"))
         }
     }
 }
+
 
 group = "com.anto426"
 // Build number suffix is injected by the CI runner (GITHUB_RUN_NUMBER) so that
 // every push produces a unique, monotonically increasing Maven version.
 // Locally the version resolves to "1.0.0-local" which never clashes with CI builds.
-version = "1.0.${providers.environmentVariable("GITHUB_RUN_NUMBER").orElse("0-local").get()}"
+version = providers.gradleProperty("sdkVersion").orElse("1.0.${providers.environmentVariable("GITHUB_RUN_NUMBER").orElse("0-local").get()}").get()
 
 kotlin {
     tasks.withType<KotlinCompilationTask<*>>().configureEach {
@@ -51,7 +46,7 @@ kotlin {
             minify = true
             keepRules.file("proguard-rules.pro")
             consumerKeepRules.publish = true
-            consumerKeepRules.file("proguard-rules.pro")
+            consumerKeepRules.file("consumer-rules.pro")
         }
     }
 
