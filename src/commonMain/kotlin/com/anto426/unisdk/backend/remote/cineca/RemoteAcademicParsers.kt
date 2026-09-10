@@ -18,7 +18,6 @@ import com.anto426.unisdk.backend.model.SurveyPageData
 import com.anto426.unisdk.backend.model.SurveyQuestionData
 import com.anto426.unisdk.backend.model.SurveySaveRequest
 import com.anto426.unisdk.transport.TransportBooking
-import com.anto426.unisdk.backend.model.resolveExamRoundBookingState
 import com.anto426.unisdk.platform.APP_CHANNEL_STABLE
 import com.anto426.unisdk.platform.APP_TRACK_DEBUG
 import com.anto426.unisdk.platform.APP_TRACK_RELEASE
@@ -669,25 +668,23 @@ internal fun RemoteUniBackendServiceEngine.toExamRound(
                 "DES_STATO"
             )
     val registrationStartingDate =
-        normalizeDate(
             item.firstString(
                 "DATA_INIZIO_ISCR",
+                "data_inizio_iscr",
                 "registrationStartingDate",
                 "dataInizioPrenotazioni",
                 "dataInizioIscr",
                 "bookingStartDate",
-            ),
-        )
+            )?.trim()?.takeIf(String::isNotBlank)
     val registrationEndingDate =
-        normalizeDate(
             item.firstString(
                 "DATA_FINE_ISCR",
+                "data_fine_iscr",
                 "registrationEndingDate",
                 "dataFinePrenotazioni",
                 "dataFineIscr",
                 "bookingEndDate",
-            ),
-        )
+            )?.trim()?.takeIf(String::isNotBlank)
     val typeCode =
         normalizeExamRoundTypeCode(
             item.firstString(
@@ -755,31 +752,18 @@ internal fun RemoteUniBackendServiceEngine.toExamRound(
         normalizedStatus?.contains("chius") == true ||
             normalizedStatus?.contains("scad") == true ||
             normalizedStatus?.contains("futur") == true ||
-            normalizedStatus?.contains("aprir") == true
-    val inferredOpen =
-        if (registrationStartingDate != null || registrationEndingDate != null) {
-            resolveExamRoundBookingState(
-                registrationStartingDate = registrationStartingDate,
-                registrationEndingDate = registrationEndingDate,
-                fallbackOpen = !statusSuggestsClosed,
-            ) == ExamRoundBookingState.BOOKABLE
-        } else {
-            !statusSuggestsClosed
-        }
-    val open = forcedOpen ?: inferredOpen
+            normalizedStatus?.contains("aprir") == true ||
+            normalizedStatus?.contains("non prenotabil") == true
+    val explicitlyBookable = item.firstBoolean("prenotabile", "flgPrenotabile", "FLG_PRENOTABILE", "isBookable", "bookingOpen", "open")
+    val open = forcedOpen ?: (explicitlyBookable ?: !statusSuggestsClosed)
     val adId =
         item.firstString(
             "adId",
             "AD_ID",
             "ad_id",
-            "adsceId",
-            "ADSCE_ID",
-            "adsce_id"
         )
             ?: item.objectOrNull("chiaveADContestualizzata")
                 ?.firstString("adId", "AD_ID", "ad_id")
-            ?: item.objectOrNull("chiaveADContestualizzata")
-                ?.firstString("adsceId", "ADSCE_ID", "adsce_id")
     val appId =
         item.firstString(
             "appId",

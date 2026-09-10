@@ -140,8 +140,12 @@ internal fun RemoteUniBackendServiceEngine.mergeDateAndTime(date: String?, time:
         time?.takeIf { it.isNotBlank() }?.let {
             if (it.length >= 5) it.takeLast(8).take(5) else it
         }
-    return if (cleanTime.isNullOrBlank()) normalizedDate
-    else "$normalizedDate $cleanTime"
+    if (!cleanTime.isNullOrBlank()) return "$normalizedDate $cleanTime"
+    if (date != null && Regex("""(?:T|\s)\d{1,2}:\d{2}""").containsMatchIn(date)) {
+        val parsed = com.anto426.unisdk.backend.model.parseExamRoundDateTimeOrNull(date) ?: return date
+        return "${normalizeDate(parsed.date.toString())} ${parsed.time}"
+    }
+    return normalizedDate
 }
 
 internal fun RemoteUniBackendServiceEngine.normalizeClockValue(raw: String?): String? {

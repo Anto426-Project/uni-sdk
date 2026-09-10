@@ -567,20 +567,20 @@ internal suspend fun RemoteUniBackendServiceEngine.bookExamRoundByCategory(
         }
 
     val adId =
-        round.adId
-            ?: round.adsceId ?: resolvedRound?.adId ?: resolvedRound?.adsceId
+        round.adId?.takeIf(String::isNotBlank)
+            ?: resolvedRound?.adId?.takeIf(String::isNotBlank)
             ?: throw IllegalStateException(
                 localized(Res.string.backend_exam_booking_course_id_missing)
             )
     val appId =
-        round.appId
-            ?: resolvedRound?.appId
+        round.appId?.takeIf(String::isNotBlank)
+            ?: resolvedRound?.appId?.takeIf(String::isNotBlank)
             ?: throw IllegalStateException(
                 localized(Res.string.backend_exam_booking_round_id_missing)
             )
     val cdsId =
-        round.cdsId
-            ?: resolvedRound?.cdsId ?: user.cdsId
+        round.cdsId?.takeIf(String::isNotBlank)
+            ?: resolvedRound?.cdsId?.takeIf(String::isNotBlank) ?: user.cdsId?.takeIf(String::isNotBlank)
             ?: throw IllegalStateException(
                 localized(Res.string.backend_exam_booking_cds_id_missing)
             )
@@ -593,7 +593,7 @@ internal suspend fun RemoteUniBackendServiceEngine.bookExamRoundByCategory(
             cdsId = cdsId,
             adId = adId,
             appId = appId,
-            adsceId = round.adsceId ?: adId,
+            adsceId = round.adsceId?.takeIf(String::isNotBlank) ?: resolvedRound?.adsceId?.takeIf(String::isNotBlank) ?: adId,
         )
 
     var bestError: String? = null

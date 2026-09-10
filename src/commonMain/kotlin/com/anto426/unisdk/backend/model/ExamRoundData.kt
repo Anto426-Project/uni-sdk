@@ -40,7 +40,7 @@ data class ExamRoundData(
 
     val bookingState: ExamRoundBookingState
         get() =
-            resolveExamRoundBookingState(
+            resolveExamRoundBookingStateAt(
                 registrationStartingDate = registrationStartingDate,
                 registrationEndingDate = registrationEndingDate,
                 fallbackOpen = open,
@@ -80,7 +80,7 @@ fun mergeExamRoundSnapshot(current: ExamRoundData, incoming: ExamRoundData): Exa
             ),
         room = preferExamRoundRoom(current.room, incoming.room),
         availableSlots = maxOf(current.availableSlots, incoming.availableSlots),
-        open = if (booked) false else current.open || incoming.open,
+        open = !booked && current.open && incoming.open,
         booked = booked,
         adId = preferExamRoundToken(current.adId, incoming.adId),
         appId = preferExamRoundToken(current.appId, incoming.appId),
@@ -89,12 +89,12 @@ fun mergeExamRoundSnapshot(current: ExamRoundData, incoming: ExamRoundData): Exa
         presidentName = preferExamRoundToken(current.presidentName, incoming.presidentName),
         presidentSurname = preferExamRoundToken(current.presidentSurname, incoming.presidentSurname),
         registrationStartingDate =
-            preferExamRoundToken(
+            preferBookingBoundary(
                 current.registrationStartingDate,
                 incoming.registrationStartingDate,
             ),
         registrationEndingDate =
-            preferExamRoundToken(
+            preferBookingBoundary(
                 current.registrationEndingDate,
                 incoming.registrationEndingDate,
             ),
@@ -105,12 +105,27 @@ fun mergeExamRoundSnapshot(current: ExamRoundData, incoming: ExamRoundData): Exa
 }
 
 fun examRoundStableKey(round: ExamRoundData): String {
+    if (!round.appId.isNullOrBlank() && !round.adId.isNullOrBlank()) {
+        return listOf(round.cdsId, round.adId, round.appId).joinToString("|") { value ->
+            value.orEmpty().trim().let { "${it.length}:$it" }
+        }
+    }
     return listOf(
+        round.cdsId.normalizedExamRoundToken().ifBlank { "-" },
         round.appId.normalizedExamRoundToken().ifBlank { "-" },
         round.adId.normalizedExamRoundToken().ifBlank { "-" },
         round.courseName.trim().lowercase(),
         round.dateTime.trim(),
     ).joinToString("|")
+}
+
+private fun preferBookingBoundary(first: String?, second: String?): String? {
+    // A date-only sync snapshot must not erase Cineca's opening/closing time.
+    if (first?.trim()?.length == 10 && second != null &&
+        parseExamRoundRegistrationDate(first) == parseExamRoundRegistrationDate(second) &&
+        parseExamRoundDateTimeOrNull(second) != null && second.trim().length > 10
+    ) return second.trim()
+    return preferExamRoundToken(first, second)
 }
 
 private fun String?.normalizedExamRoundToken(): String = this?.trim().orEmpty()

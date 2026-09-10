@@ -215,7 +215,10 @@ internal fun RemoteUniBackendServiceEngine.matchesExamRound(
     b: ExamRoundData
 ): Boolean {
     if (!a.appId.isNullOrBlank() && !b.appId.isNullOrBlank()) {
-        return a.appId == b.appId
+        if (a.appId != b.appId) return false
+        if (!a.cdsId.isNullOrBlank() && !b.cdsId.isNullOrBlank() && a.cdsId != b.cdsId) return false
+        if (!a.adId.isNullOrBlank() && !b.adId.isNullOrBlank()) return a.adId == b.adId
+        // Appello IDs are scoped to a course. Without its ID, verify the course name too.
     }
     val normalizedA = a.courseName.trim().lowercase()
     val normalizedB = b.courseName.trim().lowercase()

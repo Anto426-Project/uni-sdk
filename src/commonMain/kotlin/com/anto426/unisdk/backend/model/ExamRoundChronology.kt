@@ -5,7 +5,9 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 /** Parses the date formats currently returned by Cineca/Esse3 for exam rounds. */
 fun parseExamRoundDateOrNull(raw: String?): LocalDate? =
@@ -14,16 +16,20 @@ fun parseExamRoundDateOrNull(raw: String?): LocalDate? =
 /** Parses the exam date and optional time, defaulting missing time to midnight for sorting. */
 fun parseExamRoundDateTimeOrNull(raw: String?): LocalDateTime? {
     val value = raw?.trim()?.takeIf(String::isNotBlank) ?: return null
+    runCatching { Instant.parse(value).toLocalDateTime(TimeZone.of("Europe/Rome")) }.getOrNull()?.let { return it }
+    runCatching { LocalDateTime.parse(value.replace(' ', 'T')) }.getOrNull()?.let { return it }
     val date = parseExamRoundDateOrNull(value) ?: return null
     val timeToken = when {
         'T' in value -> value.substringAfter('T')
         ' ' in value -> value.substringAfter(' ')
         else -> ""
     }
-    val match = Regex("""(\d{1,2}):(\d{2})""").find(timeToken)
-    val hour = match?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..23 } ?: 0
-    val minute = match?.groupValues?.getOrNull(2)?.toIntOrNull()?.takeIf { it in 0..59 } ?: 0
-    return LocalDateTime(date, LocalTime(hour, minute))
+    if (timeToken.isBlank()) return LocalDateTime(date, LocalTime(0, 0))
+    val match = Regex("""^(\d{1,2}):(\d{2})(?::(\d{2}))?$""").matchEntire(timeToken.trim()) ?: return null
+    val hour = match.groupValues[1].toInt()
+    val minute = match.groupValues[2].toInt()
+    val second = match.groupValues[3].toIntOrNull() ?: 0
+    return runCatching { LocalDateTime(date, LocalTime(hour, minute, second)) }.getOrNull()
 }
 
 fun ExamRoundData.examDateTimeOrNull(): LocalDateTime? =
