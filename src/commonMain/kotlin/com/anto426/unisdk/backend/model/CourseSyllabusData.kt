@@ -14,4 +14,9 @@ data class CourseSyllabusData(
     val testiRiferimento: String? = null,
     val metodiDidattici: String? = null,
     val modalitaVerifica: String? = null,
+    val prerequisiti: String? = null,
+    val settore: String? = null,
+    val tipoAttivita: String? = null,
+    val lingua: String? = null,
+    val cfu: Int? = null,
 )

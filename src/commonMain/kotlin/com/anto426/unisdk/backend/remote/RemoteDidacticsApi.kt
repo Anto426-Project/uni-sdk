@@ -501,6 +501,28 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCourseSyllabusByCategory(
         (professorNamesFromApi + professorNamesFromAssets).distinct()
     val professorsLabel = professorNames.joinToString(" ").ifBlank { null }
 
+    val linesPayload = runCatching {
+        getCinecaJson(
+            endpointTemplate = ApiConfig.linesEndpoint,
+            user = user,
+            pathParams = mapOf("matId" to matId),
+        )
+    }.getOrNull()
+    val matchedLine = linesPayload?.let { lines ->
+        extractObjects(lines).firstOrNull { row ->
+            val candidateIds = listOfNotNull(
+                row.firstString("adsceId", "ADSCE_ID", "adId", "AD_ID", "idRigaLibretto", "adCod"),
+                row.objectOrNull("chiaveADContestualizzata")?.firstString("adsceId", "adId", "adCod"),
+            )
+            resolvedAdsceId in candidateIds || candidateIds.any { it.equals(resolvedAdsceId, ignoreCase = true) }
+        }
+    }
+
+    val cfuFromLine = matchedLine?.let { extractActivityCfu(it) } ?: matchedLine?.firstInt("peso", "cfu", "crediti")
+    val settoreFromLine = matchedLine?.firstString("settCod", "settDes", "settore", "ssd", "settoreScientifico")
+    val tipoAttivitaFromLine = matchedLine?.firstString("tipoAttDes", "tipoAttCod", "taf", "tipoAttivita")
+    val linguaFromLine = matchedLine?.firstString("linguaDes", "linguaInsegnamento", "lingua", "language")
+
     return CourseSyllabusData(
         adsceId = resolvedAdsceId,
         aaOffId = item.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff"),
@@ -515,7 +537,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCourseSyllabusByCategory(
                 "testiRiferimento",
                 "testi",
                 "bibliografia",
-                "references"
+                "references",
             ),
         metodiDidattici =
             normalizedText("metodiDidattici", "metodi", "teachingMethods"),
@@ -526,6 +548,11 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCourseSyllabusByCategory(
                 "verifica",
                 "examMode",
             ),
+        prerequisiti = normalizedText("prerequisiti", "propedeuticita", "prerequisites"),
+        settore = item.firstString("settCod", "settDes", "settore", "ssd", "settoreScientifico") ?: settoreFromLine,
+        tipoAttivita = item.firstString("tipoAttDes", "tipoAttCod", "taf", "tipoAttivita") ?: tipoAttivitaFromLine,
+        lingua = item.firstString("linguaInsegnamento", "linguaDes", "lingua", "language") ?: linguaFromLine,
+        cfu = extractActivityCfu(item) ?: item.firstInt("peso", "cfu", "crediti") ?: cfuFromLine,
     )
 }
 
