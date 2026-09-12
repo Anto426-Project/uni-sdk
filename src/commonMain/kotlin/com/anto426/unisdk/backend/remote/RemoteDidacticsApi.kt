@@ -66,23 +66,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCareerByCategory(user: Ba
             cfuTarget = cfuTarget,
         )
     val cfuValue = acquiredCfu ?: cfuFromAverages
-    val averageValue =
-        averageObject?.firstString(
-            "mediaPonderata",
-            "media_ponderata",
-            "mediaPond",
-            "media_pond",
-            "mediaAritmetica",
-            "media_aritmetica",
-            "mediaArit",
-            "media_arit",
-            "averageWeighted",
-            "averageArithmetic",
-            "average",
-            "votoMedio",
-            "media",
-        )
-            ?: computeCareerAverageFromLines(lineItems)?.toString()
+    val averageValue = resolveCareerAverage(averageObject, lineItems)
     val degreeBaseValue = resolveCareerDegreeBase(averageObject, averageValue)
     val currentYear =
         averageObject?.firstString(

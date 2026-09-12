@@ -568,6 +568,30 @@ internal fun RemoteUniBackendServiceEngine.resolveCareerDegreeBase(
         ?.let { (it / 30.0 * 110.0).toCareerDisplayNumber() }
 }
 
+internal fun RemoteUniBackendServiceEngine.resolveCareerAverage(
+    averageObject: JsonObject?,
+    lines: List<JsonObject>,
+): String? {
+    val raw =
+        averageObject?.firstString(
+            "mediaPonderata",
+            "media_ponderata",
+            "mediaPond",
+            "media_pond",
+            "mediaAritmetica",
+            "media_aritmetica",
+            "mediaArit",
+            "media_arit",
+            "averageWeighted",
+            "averageArithmetic",
+            "average",
+            "votoMedio",
+            "media",
+        )
+    val parsedValue = raw.academicDecimalOrNull() ?: computeCareerAverageFromLines(lines)
+    return parsedValue?.toCareerDisplayNumber() ?: raw
+}
+
 private fun String?.academicDecimalOrNull(): Double? =
     this
         ?.let { Regex("""\d+(?:[.,]\d+)?""").find(it)?.value }
