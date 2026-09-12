@@ -8,6 +8,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class RemoteCareerProjectionTest {
     private val backend = RemoteUniBackendServiceEngine(HttpClient(MockEngine { respondOk() }))
@@ -80,5 +82,67 @@ class RemoteCareerProjectionTest {
             put("peso", 6)
         }
         assertEquals("28.33", backend.resolveCareerAverage(averageObject = null, lines = listOf(exam3, exam4)))
+    }
+
+    @Test
+    fun toCareerExamParsesIdoneitaWithCodeAndDescription() {
+        // Test Cineca Esse3 exam with tipoGiudCod = "ID"
+        val idoneitaItem1 = buildJsonObject {
+            put("adDes", "Lingua Inglese")
+            put("peso", 3)
+            put("adsceId", "ENG-01")
+            put("esito", buildJsonObject {
+                put("tipoGiudCod", "ID")
+                put("dataEsa", "15/02/2024")
+            })
+        }
+        val exam1 = backend.toCareerExam(idoneitaItem1)
+        assertNotNull(exam1)
+        assertEquals("Lingua Inglese", exam1.name)
+        assertEquals("Idoneo", exam1.grade)
+        assertEquals("15/02/2024", exam1.date)
+        assertEquals(3, exam1.cfu)
+
+        // Test Cineca Esse3 exam with tipoGiudDes = "Idoneità"
+        val idoneitaItem2 = buildJsonObject {
+            put("adDes", "Tirocinio Formativo")
+            put("peso", 6)
+            put("adsceId", "TIR-01")
+            put("esito", buildJsonObject {
+                put("tipoGiudDes", "Idoneità")
+                put("dataEsa", "10/05/2025")
+            })
+        }
+        val exam2 = backend.toCareerExam(idoneitaItem2)
+        assertNotNull(exam2)
+        assertEquals("Tirocinio Formativo", exam2.name)
+        assertEquals("Idoneo", exam2.grade)
+
+        // Test Cineca Esse3 exam with 30L
+        val lodeItem = buildJsonObject {
+            put("adDes", "Fisica")
+            put("peso", 9)
+            put("esito", buildJsonObject {
+                put("voto", 30)
+                put("lodeFlg", 1)
+                put("dataEsa", "20/01/2024")
+            })
+        }
+        val exam3 = backend.toCareerExam(lodeItem)
+        assertNotNull(exam3)
+        assertEquals("30L", exam3.grade)
+    }
+
+    @Test
+    fun isPositiveJudgementRecognizesStandardCodes() {
+        assertTrue(isPositiveJudgement("ID"))
+        assertTrue(isPositiveJudgement("Id"))
+        assertTrue(isPositiveJudgement("Idoneo"))
+        assertTrue(isPositiveJudgement("Idoneità"))
+        assertTrue(isPositiveJudgement("SUPERATO"))
+        assertTrue(isPositiveJudgement("Approvato"))
+        assertTrue(isPositiveJudgement("SUP"))
+        assertTrue(isPositiveJudgement("I"))
+        assertTrue(isPositiveJudgement("S"))
     }
 }

@@ -381,38 +381,67 @@ internal fun RemoteUniBackendServiceEngine.isBookedStatusConfirmed(status: Strin
 }
 
 internal fun RemoteUniBackendServiceEngine.toCareerExam(item: JsonObject): CareerExamData? {
-    val esito = item.objectOrNull("esito")
+    val esito = item.objectOrNull("esito") ?: item.objectOrNull("ESITO")
     val description =
-        item.firstString("adDes", "description")
+        item.firstString("adDes", "description", "des", "nome", "name", "insegnamento")
             ?: item.objectOrNull("chiaveADContestualizzata")
-                ?.firstString("adDes")
+                ?.firstString("adDes", "des")
             ?: return null
     val cfu = extractActivityCfu(item)?.takeIf { it > 0 }
-    val rating = esito?.firstInt("voto") ?: item.firstInt("rating")
-    val lode = esito?.firstInt("lodeFlg") ?: item.firstInt("lode")
-    val judgement = esito?.firstString("tipoGiudCod") ?: item.firstString("judgement")
-
-    val grade =
-        when {
-            rating != null && lode == 1 -> "${rating}L"
-            rating != null -> rating.toString()
-            !judgement.isNullOrBlank() -> judgement
-            else -> "-"
-        }
+    val rating = esito?.firstInt("voto", "rating", "VOTO") ?: item.firstInt("rating", "voto", "VOTO")
+    val lode = esito?.firstInt("lodeFlg", "lode", "LODE_FLG", "LODE") ?: item.firstInt("lodeFlg", "lode", "LODE_FLG", "LODE")
+    val rawJudgement =
+        esito?.firstString(
+            "tipoGiudDes",
+            "tipoGiudCod",
+            "tipoGiudizio",
+            "giudizio",
+            "TIPO_GIUD_DES",
+            "TIPO_GIUD_COD",
+            "esitoDes",
+            "ESITO_DES",
+            "judgement",
+        )
+            ?: item.firstString(
+                "tipoGiudDes",
+                "tipoGiudCod",
+                "tipoGiudizio",
+                "giudizio",
+                "TIPO_GIUD_DES",
+                "TIPO_GIUD_COD",
+                "esitoDes",
+                "ESITO_DES",
+                "judgement",
+            )
 
     val date =
         normalizeDate(
-            esito?.firstString("dataEsa")
-                ?: item.firstString("formattedDate", "date"),
+            esito?.firstString("dataEsa", "DATA_ESA")
+                ?: item.firstString("formattedDate", "dataEsa", "date", "DATA_ESA"),
         )
             ?: "-"
+
+    val isPassed = isPassedActivity(item)
+    val modVal =
+        item.firstString("modValCod", "MOD_VAL_COD")
+            ?: esito?.firstString("modValCod", "MOD_VAL_COD")
+
+    val grade =
+        when {
+            rating != null && rating in 18..30 && lode == 1 -> "${rating}L"
+            rating != null && rating in 18..30 -> rating.toString()
+            isPositiveJudgement(rawJudgement) -> normalizeJudgementLabel(rawJudgement)
+            isPassed || (date != "-" && (rawJudgement != null || modVal == "I")) -> "Idoneo"
+            !rawJudgement.isNullOrBlank() -> rawJudgement.trim()
+            else -> "-"
+        }
 
     return CareerExamData(
         name = description,
         grade = grade,
         date = date,
         cfu = cfu,
-        adsceId = item.firstString("adsceId", "ADSCE_ID", "adId", "AD_ID")
+        adsceId = item.firstString("adsceId", "ADSCE_ID", "adId", "AD_ID", "idRigaLibretto", "adCod")
             ?: item.objectOrNull("chiaveADContestualizzata")
                 ?.firstString(
                     "adsceId",
@@ -421,6 +450,18 @@ internal fun RemoteUniBackendServiceEngine.toCareerExam(item: JsonObject): Caree
                     "AD_ID"
                 ),
     )
+}
+
+internal fun normalizeJudgementLabel(raw: String?): String {
+    val trimmed = raw?.trim().orEmpty()
+    val upper = trimmed.uppercase()
+    return when {
+        upper in setOf("ID", "IDO", "IDON", "I") || upper.contains("IDON") -> "Idoneo"
+        upper in setOf("SUP", "S") || upper.contains("SUPER") -> "Superato"
+        upper in setOf("APP") || upper.contains("APPROV") -> "Approvato"
+        trimmed.isNotBlank() -> trimmed
+        else -> "Idoneo"
+    }
 }
 
 internal fun RemoteUniBackendServiceEngine.selectCareerAveragesObject(payload: JsonElement?): JsonObject? {
@@ -864,8 +905,8 @@ private fun RemoteUniBackendServiceEngine.sumLegacyAcquiredCfu(items: List<JsonO
 }
 
 internal fun RemoteUniBackendServiceEngine.isPassedActivity(item: JsonObject): Boolean {
-    val outcome = item.objectOrNull("esito")
-    val rating = item.firstInt("rating", "voto") ?: outcome?.firstInt("voto", "rating")
+    val outcome = item.objectOrNull("esito") ?: item.objectOrNull("ESITO")
+    val rating = item.firstInt("rating", "voto", "VOTO") ?: outcome?.firstInt("voto", "rating", "VOTO")
     val state =
         item.firstString(
             "state",
@@ -897,11 +938,12 @@ internal fun RemoteUniBackendServiceEngine.isPassedActivity(item: JsonObject): B
         return normalizedEvaluation == null || normalizedEvaluation == "V" || normalizedState == "S"
     }
     val judgement =
-        item.firstString("judgement", "tipoGiudCod", "tipoGiudizio", "giudizio")
-            ?: outcome?.firstString("tipoGiudCod", "tipoGiudizio", "giudizio")
+        item.firstString("tipoGiudDes", "tipoGiudCod", "tipoGiudizio", "giudizio", "esitoDes", "judgement")
+            ?: outcome?.firstString("tipoGiudDes", "tipoGiudCod", "tipoGiudizio", "giudizio", "esitoDes", "judgement")
     if (isPositiveJudgement(judgement)) {
         return normalizedEvaluation == null ||
                 normalizedEvaluation == "G" ||
+                normalizedEvaluation == "I" ||
                 normalizedState == "S" ||
                 isPositiveOutcomeState(state)
     }
@@ -913,13 +955,14 @@ internal fun isPositiveJudgement(raw: String?): Boolean {
     if (normalized.isBlank()) {
         return false
     }
-    if (normalized in setOf("sup", "ido", "s", "i")) {
+    if (normalized in setOf("id", "ido", "idon", "sup", "s", "i", "app", "g", "pass")) {
         return true
     }
     if (
         listOf(
             "non super",
             "non idone",
+            "non approv",
             "insuff",
             "respint",
             "bocci",
@@ -931,9 +974,11 @@ internal fun isPositiveJudgement(raw: String?): Boolean {
     ) {
         return false
     }
-    return normalized.contains("superat") ||
+    return normalized.contains("super") ||
             normalized.contains("idone") ||
-            normalized.contains("posit")
+            normalized.contains("approv") ||
+            normalized.contains("posit") ||
+            normalized.contains("pass")
 }
 
 private fun isPositiveOutcomeState(raw: String?): Boolean {
