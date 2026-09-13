@@ -48,6 +48,7 @@ kotlin {
 
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_21)
+            moduleName.set("uni-sdk")
         }
 
         optimization {
