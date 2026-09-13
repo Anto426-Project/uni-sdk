@@ -761,6 +761,11 @@ class RemoteUniBackendServiceEngine(
         return connection.engine.loadTransportDataByCategory(connection.sessionHandle)
     }
 
+    override suspend fun loadTransportTicketImage(session: TransportSession, source: String): ByteArray {
+        val connection = transportSessionVault.resolve(session)
+        return connection.engine.downloadTransportTicketImage(connection.sessionHandle, source)
+    }
+
     override suspend fun bookTransport(
         session: TransportSession,
         request: TransportBookingRequest,

@@ -96,6 +96,7 @@ private suspend fun RemoteUniBackendServiceEngine.buildAuthenticatedUser(
                 departmentName = profile.firstString("nome_dip", "department"),
             ),
             displayName = displayName,
+            badgeQrValue = officialBadgePayload(profile),
             degreeName = degreeName,
             matricola = matricola,
             matId = matId,
@@ -114,6 +115,7 @@ private suspend fun RemoteUniBackendServiceEngine.buildAuthenticatedUser(
         BackendUser(
             id = accountId,
             displayName = displayName,
+            badgeQrValue = officialBadgePayload(profile),
             isGuest = false,
             degreeName = degreeName,
             username = normalizedUsername,

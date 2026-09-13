@@ -57,7 +57,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadStudentDetailsByCategory(
                                 "qr_value",
                                 "qr",
                                 "barcode",
-                        ),
+                        ) ?: user.badgeQrValue,
                 photoUrl = resolvedPhotoUrl,
         )
 }

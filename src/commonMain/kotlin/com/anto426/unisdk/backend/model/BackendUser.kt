@@ -25,6 +25,7 @@ internal data class BackendCareerSession(
     val token: String? = null,
     val email: String? = null,
     val photoUrl: String? = null,
+    val badgeQrValue: String? = null,
 ) {
     val hasStoredSession: Boolean
         get() = !token.isNullOrBlank()
@@ -52,6 +53,7 @@ internal data class BackendUser(
     val token: String? = null,
     val email: String? = null,
     val photoUrl: String? = null,
+    val badgeQrValue: String? = null,
     val activeCareerKey: String? = null,
     val careers: List<BackendCareerSession> = emptyList(),
 ) {
@@ -97,6 +99,7 @@ internal data class BackendUser(
             token = token,
             email = email,
             photoUrl = photoUrl,
+            badgeQrValue = badgeQrValue,
         )
     }
 
@@ -123,6 +126,7 @@ internal data class BackendUser(
             token = career.token,
             email = career.email ?: email,
             photoUrl = career.photoUrl ?: photoUrl,
+            badgeQrValue = career.badgeQrValue,
             activeCareerKey = career.key,
             careers = mergedCareers,
         )
@@ -268,6 +272,7 @@ private fun BackendCareerSession.mergeWith(other: BackendCareerSession): Backend
         token = other.token.takeUnless { it.isNullOrBlank() } ?: token,
         email = other.email.takeUnless { it.isNullOrBlank() } ?: email,
         photoUrl = other.photoUrl.takeUnless { it.isNullOrBlank() } ?: photoUrl,
+        badgeQrValue = other.badgeQrValue ?: badgeQrValue,
     )
 
 private fun String?.normalizedCareerPart(): String? =

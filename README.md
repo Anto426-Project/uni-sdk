@@ -31,3 +31,9 @@ Il pacchetto contiene Android AAR, metadati Maven/KMP e KLIB per iOS arm64 e sim
 Il collegamento del framework e i test sul simulatore richiedono macOS/Xcode.
 Dopo la pubblicazione di una nuova Release, il progetto consumatore deve aggiornare esplicitamente
 la versione della dipendenza; le modifiche ai sorgenti locali non cambiano i binari già pubblicati.
+
+### Badge e immagini dei biglietti
+
+`StudentDetailsData.badgeQrValue` conserva il valore esplicito delle API; quando assente usa i campi accademici separati del profilo nel formato del badge ufficiale `matricola|cognome|nome|corso`. Non ricava nomi dal testo visualizzato e non produce codici con dati mancanti.
+
+`TransportService.loadTransportTicketImage(session, booking.ticketUrl)` scarica i byte originali con la sessione trasporti. Supporta immagini PNG/JPEG/GIF/WebP dirette e pagine HTML con una sola immagine, anche incorporata in base64. Verifica origine HTTPS e reindirizzamenti e limita la risposta a 3 MiB. Pagine di login, formati diversi e pagine con più immagini sono segnalati come errore. Salvataggio e lettura dei codici spettano al consumatore; l'SDK non espone cookie o SID.

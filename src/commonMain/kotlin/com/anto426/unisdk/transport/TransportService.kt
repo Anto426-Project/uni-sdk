@@ -11,6 +11,13 @@ interface TransportService {
 
     suspend fun loadTransportData(session: TransportSession): TransportData
 
+    /** Downloads the original ticket image using this transport session's authentication.
+     * [source] is the ticketUrl returned by loadTransportData. No session tokens leave the SDK.
+     */
+    suspend fun loadTransportTicketImage(session: TransportSession, source: String): ByteArray {
+        throw UnsupportedOperationException("Ticket image download is not supported")
+    }
+
     suspend fun bookTransport(
         session: TransportSession,
         request: TransportBookingRequest,
