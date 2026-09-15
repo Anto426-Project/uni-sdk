@@ -148,7 +148,7 @@ internal fun RemoteUniBackendServiceEngine.parseUniversityContacts(
             organization ?: email ?: return@mapNotNull null
         }
         UniversityContact(
-            id = item.firstString("id", "contactId", "userId"),
+            id = item.firstString("id", "contactId", "userId")?.trim(),
             firstName = firstName,
             lastName = lastName,
             displayName = displayName,
@@ -157,13 +157,19 @@ internal fun RemoteUniBackendServiceEngine.parseUniversityContacts(
                 listOfNotNull(
                     item.firstString("tel1"), item.firstString("tel2"),
                     item.firstString("tel3"), item.firstString("tel4"),
-                    item.firstString("telefono", "phone", "mobile"),
+                    item.firstString("telefono"), item.firstString("phone"),
+                    item.firstString("mobile"),
                 ).map(String::trim).filter(String::isNotBlank).distinct(),
             organization = organization,
-            address = item.firstString("indirizzo", "address"),
-            building = item.firstString("edificio", "building"),
-            city = item.firstString("citta", "city"),
+            address = item.firstString("indirizzo", "address")?.trim(),
+            building = item.firstString("edificio", "building")?.trim(),
+            city = item.firstString("citta", "city")?.trim(),
         )
+    }.distinctBy { contact ->
+        // Compare complete records so repeated wrappers do not hide additional
+        // numbers, locations or people with a shared email. Phone order is not
+        // part of identity; retain the first record's display order.
+        contact.copy(phones = contact.phones.sorted())
     }
 }
 
@@ -905,40 +911,22 @@ internal fun RemoteUniBackendServiceEngine.extractContactItems(payload: JsonElem
 
 private fun RemoteUniBackendServiceEngine.extractContactObjects(payload: JsonElement?): List<JsonObject> {
     val collected = mutableListOf<JsonObject>()
-    val seen = mutableSetOf<String>()
 
     fun addContactCandidate(item: JsonObject) {
+        // Every valid contact needs a name, organization or email. Recognize the
+        // same aliases here as in the domain parser; deduplicate after mapping.
         val hasContactFields =
             item.firstString(
                 "nome",
+                "name",
                 "cognome",
+                "surname",
                 "email_utente",
                 "email",
-                "tel1",
-                "tel2",
-                "tel3",
-                "tel4",
                 "struttura",
-                "indirizzo",
-                "citta",
+                "structure",
             ) != null
-        if (!hasContactFields) {
-            return
-        }
-        val key =
-            listOf(
-                item.firstString("nome", "name"),
-                item.firstString("cognome", "surname"),
-                item.firstString("email_utente", "email"),
-                item.firstString("tel1"),
-                item.firstString("tel2"),
-                item.firstString("struttura", "structure"),
-                item.firstString("indirizzo", "address"),
-                item.firstString("citta", "city"),
-            )
-                .joinToString("|") { it?.trim().orEmpty() }
-                .ifBlank { item.toString() }
-        if (seen.add(key)) {
+        if (hasContactFields) {
             collected += item
         }
     }

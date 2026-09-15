@@ -3,10 +3,15 @@ package com.anto426.unisdk.backend
 import com.anto426.unisdk.backend.remote.legacy.parseAttendanceHistory
 import com.anto426.unisdk.backend.remote.legacy.parseUniversityContacts
 import com.anto426.unisdk.backend.remote.legacy.parseUniversityNews
+import com.anto426.unisdk.backend.model.UniversityContact
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -88,6 +93,123 @@ class DomainContentParserTest {
         assertEquals("Ada Lovelace", contacts.single().displayName)
         assertEquals(1, news.size)
         assertEquals("Testo", news.single().content)
+    }
+
+    @Test
+    fun contactKeepsEveryPhoneAndSeparateLocationFields() {
+        val contacts = backend.parseUniversityContacts(
+            json(
+                """
+                [{
+                  "id": " contact-1 ",
+                  "nome": " Ada ",
+                  "cognome": " Lovelace ",
+                  "email_utente": " ada@example.test ",
+                  "tel1": " +39 111 ",
+                  "tel2": "+39 222",
+                  "tel3": "+39 333",
+                  "tel4": "+39 444",
+                  "telefono": "+39 555",
+                  "phone": "+39 666",
+                  "mobile": "+39 777",
+                  "struttura": " Dipartimento ",
+                  "indirizzo": " Via Esempio 1 ",
+                  "edificio": " Edificio A ",
+                  "citta": " Pesche "
+                }]
+                """,
+            ),
+        )
+
+        assertEquals(
+            UniversityContact(
+                id = "contact-1",
+                firstName = "Ada",
+                lastName = "Lovelace",
+                displayName = "Ada Lovelace",
+                email = "ada@example.test",
+                phones = listOf("+39 111", "+39 222", "+39 333", "+39 444", "+39 555", "+39 666", "+39 777"),
+                organization = "Dipartimento",
+                address = "Via Esempio 1",
+                building = "Edificio A",
+                city = "Pesche",
+            ),
+            contacts.single(),
+        )
+    }
+
+    @Test
+    fun contactsWithEnglishAliasesAreRecognizedWithoutAnEmail() {
+        val contacts = backend.parseUniversityContacts(
+            json(
+                """
+                {"contacts": [
+                  {"contactId":"contact-1","name":"Ada","surname":"Lovelace","phone":"+39 111"},
+                  {"userId":"office-1","structure":"Student Office","building":"Building A","address":"Example Street 1","city":"Pesche"}
+                ]}
+                """,
+            ),
+        )
+
+        assertEquals(listOf("contact-1", "office-1"), contacts.map { it.id })
+        assertEquals(listOf("Ada Lovelace", "Student Office"), contacts.map { it.displayName })
+        assertEquals(listOf("+39 111"), contacts.first().phones)
+        assertEquals("Building A", contacts.last().building)
+        assertEquals("Example Street 1", contacts.last().address)
+        assertEquals("Pesche", contacts.last().city)
+    }
+
+    @Test
+    fun contactDeduplicationKeepsDifferentIdsAdditionalPhonesAndBuildings() {
+        val base = json(
+            """
+            {"id":"contact-1","nome":"Ada","cognome":"Lovelace",
+             "email_utente":"office@example.test","tel1":"+39 111","tel2":"+39 222",
+             "struttura":"Dipartimento","indirizzo":"Via Esempio 1","citta":"Pesche"}
+            """,
+        ).jsonObject
+        val variants = listOf(
+            "id" to "contact-2",
+            "tel3" to "+39 333",
+            "tel4" to "+39 444",
+            "telefono" to "+39 555",
+            "phone" to "+39 666",
+            "mobile" to "+39 777",
+            "edificio" to "Edificio A",
+        ).map { (field, value) -> JsonObject(base + (field to JsonPrimitive(value))) }
+
+        val contacts = backend.parseUniversityContacts(JsonArray(listOf(base) + variants + base))
+
+        assertEquals(8, contacts.size)
+        assertEquals(2, contacts.map { it.id }.distinct().size)
+        assertEquals(
+            setOf("+39 111", "+39 222", "+39 333", "+39 444", "+39 555", "+39 666", "+39 777"),
+            contacts.flatMap { it.phones }.toSet(),
+        )
+        assertEquals("Edificio A", contacts.last().building)
+    }
+
+    @Test
+    fun contactDeduplicationNormalizesAliasesWhitespaceAndPhoneOrder() {
+        val contacts = backend.parseUniversityContacts(
+            json(
+                """
+                [{
+                  "id":" contact-1 ","nome":" Ada ","cognome":" Lovelace ",
+                  "email_utente":" ada@example.test ","tel1":"+39 222","tel2":"+39 111",
+                  "struttura":" Dipartimento ","indirizzo":" Via Esempio 1 ",
+                  "edificio":" Edificio A ","citta":" Pesche "
+                },{
+                  "contactId":"contact-1","name":"Ada","surname":"Lovelace",
+                  "email":"ada@example.test","phone":"+39 111","mobile":"+39 222",
+                  "structure":"Dipartimento","address":"Via Esempio 1",
+                  "building":"Edificio A","city":"Pesche"
+                }]
+                """,
+            ),
+        )
+
+        assertEquals(listOf("+39 222", "+39 111"), contacts.single().phones)
     }
 
     private fun json(raw: String) = Json.parseToJsonElement(raw.trimIndent())
