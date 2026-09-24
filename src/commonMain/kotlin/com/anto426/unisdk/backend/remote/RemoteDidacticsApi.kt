@@ -25,13 +25,13 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCareerByCategory(user: Ba
             )
     val averagesJson =
         getCinecaJson(
-            endpointTemplate = ApiConfig.averagesEndpoint,
+            endpointTemplate = ApiConfig.gradeAveragesEndpoint,
             user = user,
             pathParams = mapOf("matId" to matId),
         )
     val linesJson =
         getCinecaJson(
-            endpointTemplate = ApiConfig.linesEndpoint,
+            endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
             user = user,
             pathParams = mapOf("matId" to matId),
         )
@@ -180,7 +180,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadExamRoundsByCategory(
                     runCatching {
                         getCinecaJson(
                             endpointTemplate =
-                                ApiConfig.appelliPrenotatiEndpoint,
+                                ApiConfig.bookedExamReservationsEndpoint,
                             user = user,
                             pathParams = mapOf("matId" to matId),
                         )
@@ -337,7 +337,7 @@ internal suspend fun RemoteUniBackendServiceEngine.resolveCancellableExamRoundPa
                     runCatching {
                         getCinecaJson(
                             endpointTemplate =
-                                ApiConfig.appelliPrenotatiEndpoint,
+                                ApiConfig.bookedExamReservationsEndpoint,
                             user = user,
                             pathParams = mapOf("matId" to matId),
                         )
@@ -434,7 +434,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCourseSyllabusByCategory(
 
     val payload =
         getCinecaJson(
-            endpointTemplate = ApiConfig.verboseInfoEndpoint,
+            endpointTemplate = ApiConfig.courseSyllabusEndpoint,
             user = user,
             pathParams =
                 mapOf(
@@ -503,7 +503,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCourseSyllabusByCategory(
 
     val linesPayload = runCatching {
         getCinecaJson(
-            endpointTemplate = ApiConfig.linesEndpoint,
+            endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
             user = user,
             pathParams = mapOf("matId" to matId),
         )

@@ -9,20 +9,20 @@ internal object ApiConfig {
     // Cineca Base URLs
     const val cinecaBase = "https://unimol.esse3.cineca.it/e3rest/api"
     const val taxesEndpoint = "$cinecaBase/tasse-service-v1/lista-fatture"
-    const val averagesEndpoint = "$cinecaBase/libretto-service-v2/libretti/{matId}/medie"
-    const val linesEndpoint = "$cinecaBase/libretto-service-v2/libretti/{matId}/righe"
-    const val verboseInfoEndpoint =
+    const val gradeAveragesEndpoint = "$cinecaBase/libretto-service-v2/libretti/{matId}/medie"
+    const val academicRecordLinesEndpoint = "$cinecaBase/libretto-service-v2/libretti/{matId}/righe"
+    const val courseSyllabusEndpoint =
         "$cinecaBase/libretto-service-v2/libretti/{matId}/righe/{adsceId}/syllabus/AD"
     const val examRoundsEndpoint = "$cinecaBase/libretto-service-v2/libretti/{matId}/appelli"
-    const val appelliPrenotatiEndpoint = "$cinecaBase/calesa-service-v1/prenotazioni/{matId}"
-    const val appelliInfoPrenotatiEndpoint =
+    const val bookedExamReservationsEndpoint = "$cinecaBase/calesa-service-v1/prenotazioni/{matId}"
+    const val bookedExamDetailsEndpoint =
         "$cinecaBase/calesa-service-v1/appelli/{cdsId}/{adId}/{appId}"
     const val studyPlanMetadataEndpoint = "$cinecaBase/piani-service-v1/piani/{stuId}"
-    const val pianoCompletoEndpoint = "$cinecaBase/piani-service-v1/piani/{stuId}/{pianoId}"
-    const val cfuEndpoint = "$cinecaBase/struttura-service-v1/corsi/{cdsId}/ordinamenti"
-    const val badgeEndpoint = "$cinecaBase/badge-service-v1/badges"
+    const val completeStudyPlanEndpoint = "$cinecaBase/piani-service-v1/piani/{stuId}/{pianoId}"
+    const val courseCreditRequirementsEndpoint = "$cinecaBase/struttura-service-v1/corsi/{cdsId}/ordinamenti"
+    const val studentBadgeEndpoint = "$cinecaBase/badge-service-v1/badges"
     const val offersEndpoint = "$cinecaBase/offerta-service-v1/offerte"
-    const val professorsCourseEndpoint =
+    const val courseTeachingStaffEndpoint =
         "$cinecaBase/offerta-service-v1/offerte/{aaOffId}/{cdsOffId}/docentiPerUD"
     const val surveyStatusEndpoint =
         "$cinecaBase/questionari-service-v1/questionari/libretto/{matId}"

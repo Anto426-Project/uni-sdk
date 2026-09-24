@@ -16,6 +16,7 @@ data class StudentDetailsData(
     val dipId: String? = null,
     val badgeCode: String? = null,
     val badgeQrValue: String? = null,
+    val badgeBarcodeValue: String? = null,
     val photoUrl: String? = null,
 )
 

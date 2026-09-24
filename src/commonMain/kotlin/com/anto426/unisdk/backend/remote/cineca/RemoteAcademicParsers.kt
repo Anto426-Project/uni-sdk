@@ -68,7 +68,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadBookedExamRoundFromInfo(
 ): ExamRoundData? {
     val infoPayload =
         getCinecaJson(
-            endpointTemplate = ApiConfig.appelliInfoPrenotatiEndpoint,
+            endpointTemplate = ApiConfig.bookedExamDetailsEndpoint,
             user = user,
             pathParams =
                 mapOf(
@@ -144,7 +144,7 @@ internal suspend fun RemoteUniBackendServiceEngine.extractCfuTarget(user: Backen
     val cdsId = user.cdsId ?: return null
     val cfuJson =
         getCinecaJson(
-            endpointTemplate = ApiConfig.cfuEndpoint,
+            endpointTemplate = ApiConfig.courseCreditRequirementsEndpoint,
             user = user,
             pathParams = mapOf("cdsId" to cdsId),
         )
@@ -213,7 +213,7 @@ internal suspend fun RemoteUniBackendServiceEngine.extractAcquiredCfuFromStudyPl
     val pianoId = selectedPlan.firstString("id", "pianoId") ?: return null
     val fullPlanJson =
         getCinecaJson(
-            endpointTemplate = ApiConfig.pianoCompletoEndpoint,
+            endpointTemplate = ApiConfig.completeStudyPlanEndpoint,
             user = user,
             pathParams =
                 mapOf(
@@ -262,7 +262,7 @@ internal suspend fun RemoteUniBackendServiceEngine.extractCfuTargetFromStudyPlan
     val pianoId = selectedPlan.firstString("id", "pianoId") ?: return null
     val fullPlanJson =
         getCinecaJson(
-            endpointTemplate = ApiConfig.pianoCompletoEndpoint,
+            endpointTemplate = ApiConfig.completeStudyPlanEndpoint,
             user = user,
             pathParams =
                 mapOf(

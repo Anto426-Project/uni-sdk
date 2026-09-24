@@ -382,7 +382,7 @@ class RemoteUniBackendServiceEngine(
             val linesPayload =
                 runCatching {
                     getCinecaJson(
-                        endpointTemplate = ApiConfig.linesEndpoint,
+                        endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
                         user = user,
                         pathParams = mapOf("matId" to matId),
                     )
@@ -496,7 +496,7 @@ class RemoteUniBackendServiceEngine(
                 runCatching {
                     getCinecaJson(
                         endpointTemplate =
-                            ApiConfig.professorsCourseEndpoint,
+                            ApiConfig.courseTeachingStaffEndpoint,
                         user = user,
                         pathParams =
                             mapOf(

@@ -86,7 +86,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadFeaturePayload(
                         loadFeatureFromCineca(
                             user = user,
                             endpointTemplate =
-                                ApiConfig.averagesEndpoint,
+                                ApiConfig.gradeAveragesEndpoint,
                             pathParams = mapOf("matId" to matId),
                         )
                     }
@@ -108,7 +108,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadFeaturePayload(
                     } else {
                         loadFeatureFromCineca(
                             user = user,
-                            endpointTemplate = ApiConfig.linesEndpoint,
+                            endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
                             pathParams = mapOf("matId" to matId),
                         )
                     }
@@ -188,7 +188,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadFeaturePayload(
                         loadFeatureFromCineca(
                             user = user,
                             endpointTemplate =
-                                ApiConfig.averagesEndpoint,
+                                ApiConfig.gradeAveragesEndpoint,
                             pathParams = mapOf("matId" to matId),
                         )
                     }
@@ -207,7 +207,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadFeaturePayload(
                             loadFeatureFromCineca(
                                 user = user,
                                 endpointTemplate =
-                                    ApiConfig.linesEndpoint,
+                                    ApiConfig.academicRecordLinesEndpoint,
                                 pathParams =
                                     mapOf("matId" to matId),
                             )
@@ -284,7 +284,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadStudyPlanSummaryPayload(u
             ?.let { matId ->
                 loadFeatureFromCineca(
                     user = user,
-                    endpointTemplate = ApiConfig.linesEndpoint,
+                    endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
                     pathParams = mapOf("matId" to matId),
                 )
             }
@@ -336,7 +336,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadStudyPlanSummaryPayload(u
     val planPayload =
         loadFeatureFromCineca(
             user = user,
-            endpointTemplate = ApiConfig.pianoCompletoEndpoint,
+            endpointTemplate = ApiConfig.completeStudyPlanEndpoint,
             pathParams =
                 mapOf(
                     "stuId" to stuId,

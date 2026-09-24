@@ -18,11 +18,11 @@ internal suspend fun RemoteUniBackendServiceEngine.loadStudentDetailsByCategory(
                                 val stuId = user.stuId ?: return@runCatching null
                                 val badgeJson =
                                         getCinecaJson(
-                                                endpointTemplate = ApiConfig.badgeEndpoint,
+                                                endpointTemplate = ApiConfig.studentBadgeEndpoint,
                                                 user = user,
                                                 queryParams = mapOf("stuId" to stuId),
                                         )
-                                extractObjects(badgeJson).firstOrNull()
+                                selectBadgeRecord(extractObjectsDeep(badgeJson))
                         }
                         .getOrNull()
 
@@ -58,6 +58,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadStudentDetailsByCategory(
                                 "qr",
                                 "barcode",
                         ) ?: user.badgeQrValue ?: loadOfficialBadgeFromSession(user),
+                badgeBarcodeValue = officialBadgeBarcodeValue(badgeObject),
                 photoUrl = resolvedPhotoUrl,
         )
 }

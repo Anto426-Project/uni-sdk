@@ -1,9 +1,9 @@
 [versions]
-agp = "9.4.0"
+agp = "9.4.1"
 android-compileSdk = "37"
 android-minSdk = "29"
 kotlin = "2.4.20"
-ktor = "3.5.2"
+ktor = "3.6.0"
 kotlinx-serialization = "1.11.0"
 kotlinx-datetime = "0.8.0"
 kotlinx-coroutines = "1.11.0"
