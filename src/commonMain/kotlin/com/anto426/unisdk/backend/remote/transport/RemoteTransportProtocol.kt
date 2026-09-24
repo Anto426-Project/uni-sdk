@@ -268,14 +268,16 @@ private fun RemoteUniBackendServiceEngine.transportSessionQueryValue(
 internal suspend fun RemoteUniBackendServiceEngine.fetchTransportBookingsPayload(
     routeCode: String,
     sessionCookie: String,
-): JsonElement? {
+    offset: Int = 0,
+    limit: Int = 50,
+): JsonElement {
     val url =
         URLBuilder(ApiConfig.transportBookingsEndpoint)
             .apply {
                 parameters.append("id", routeCode)
                 parameters.append("order", "desc")
-                parameters.append("offset", "0")
-                parameters.append("limit", "50")
+                parameters.append("offset", offset.toString())
+                parameters.append("limit", limit.toString())
             }
             .buildString()
     val requestUrl = transportFormUrl(url)
@@ -296,7 +298,9 @@ internal suspend fun RemoteUniBackendServiceEngine.fetchTransportBookingsPayload
             backendString(Res.string.backend_transport_booking_error_http, response.status.value)
         )
     }
-    return parseJson(response.bodyAsText())
+    return requireNotNull(parseJson(response.bodyAsText())) {
+        "Transport booking list is not valid JSON"
+    }
 }
 
 internal suspend fun RemoteUniBackendServiceEngine.submitTransportFormPost(

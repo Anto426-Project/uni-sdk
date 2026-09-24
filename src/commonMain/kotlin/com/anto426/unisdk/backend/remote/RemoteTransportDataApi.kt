@@ -5,6 +5,10 @@ import com.anto426.unisdk.transport.TransportActionResult
 import com.anto426.unisdk.transport.TransportBooking
 import com.anto426.unisdk.transport.TransportData
 import com.anto426.unisdk.transport.TransportRouteData
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.CancellationException
 
 internal suspend fun RemoteUniBackendServiceEngine.loadTransportDataByCategory(
     sessionHandle: String,
@@ -23,6 +27,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadTransportDataByCategory(
                 routeCandidates = routeCandidates,
             )
         }
+            .onFailure { if (it is CancellationException) throw it }
             .getOrNull()
     if (bookingContext != null) {
         transportContextBySessionCookie[normalizedSessionCookie] = bookingContext
@@ -46,6 +51,9 @@ internal suspend fun RemoteUniBackendServiceEngine.loadTransportDataByCategory(
                 }
                 ?: candidate
         }
+    check(enrichedRouteCandidates.any { it.code.isNotBlank() }) {
+        "Transport route discovery did not produce a complete booking list"
+    }
 
     var selectedRoute =
         enrichedRouteCandidates.firstOrNull()
@@ -70,19 +78,10 @@ internal suspend fun RemoteUniBackendServiceEngine.loadTransportDataByCategory(
         }
     }
 
-    var bookings =
+    val bookings =
         bookingsByRoute.values
             .flatten()
             .distinctBy { booking -> booking.id }
-
-    if (bookings.isEmpty()) {
-        bookings =
-            fetchTransportBookingsForRoute(
-                sessionCookie = sessionCookie,
-                route = selectedRoute,
-                bookingContext = bookingContext,
-            )
-    }
 
     val finalRouteCandidates =
         (
@@ -123,7 +122,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadTransportDataByCategory(
     )
 }
 
-private suspend fun RemoteUniBackendServiceEngine.fetchTransportBookingsForRoute(
+internal suspend fun RemoteUniBackendServiceEngine.fetchTransportBookingsForRoute(
     sessionCookie: String,
     route: TransportRouteOption,
     bookingContext: TransportSessionBookingContext?,
@@ -131,36 +130,77 @@ private suspend fun RemoteUniBackendServiceEngine.fetchTransportBookingsForRoute
     if (route.code.isBlank()) {
         return emptyList()
     }
-    selectTransportRouteForBookingList(
+    val routeSelected = selectTransportRouteForBookingList(
         sessionCookie = sessionCookie,
         route = route,
         bookingContext = bookingContext,
     )
 
-    val payload =
-        runCatching {
-            fetchTransportBookingsPayload(
-                routeCode = route.code,
-                sessionCookie = sessionCookie,
-            )
+    val bookings = mutableListOf<TransportBooking>()
+    val seenIds = mutableSetOf<String>()
+    var offset = 0
+    repeat(MAX_TRANSPORT_BOOKING_PAGES) {
+        val page = parseTransportBookingPage(fetchTransportBookingsPayload(route.code, sessionCookie, offset))
+        check(routeSelected || page.bookings.isNotEmpty()) {
+            "Transport route selection failed and an empty list cannot be trusted"
         }
-            .getOrNull()
-            ?: return emptyList()
-
-    return parseTransportBookings(payload).map { booking ->
-        if (booking.routeCode.isBlank()) {
-            booking.copy(routeCode = route.code)
-        } else {
-            booking
+        check(page.totalCount == null || page.totalCount >= offset + page.rowCount) {
+            "Transport booking count is inconsistent"
         }
+        page.bookings.forEach { booking ->
+            check(seenIds.add(booking.id)) { "Transport booking pages overlap" }
+            bookings += if (booking.routeCode.isBlank()) booking.copy(routeCode = route.code) else booking
+        }
+        offset += page.rowCount
+        check(offset <= MAX_TRANSPORT_BOOKINGS) { "Transport booking list exceeds the safe page limit" }
+        if (page.totalCount != null && offset == page.totalCount) return bookings
+        if (page.totalCount == null && page.rowCount < TRANSPORT_BOOKING_PAGE_SIZE) return bookings
+        check(page.rowCount > 0) { "Transport booking pagination stopped before the final page" }
     }
+    error("Transport booking list exceeded the safe page limit")
 }
+
+internal data class TransportBookingPage(
+    val bookings: List<TransportBooking>,
+    val rowCount: Int,
+    val totalCount: Int?,
+)
+
+internal fun RemoteUniBackendServiceEngine.parseTransportBookingPage(payload: JsonElement): TransportBookingPage {
+    val root = payload as? JsonObject
+    check(root?.firstBoolean("success", "ok") != false) { "Transport booking request was rejected" }
+    val rows = when (payload) {
+        is JsonArray -> payload
+        is JsonObject -> when {
+            payload["rows"] is JsonArray -> payload["rows"] as JsonArray
+            payload["data"] is JsonArray -> payload["data"] as JsonArray
+            payload.firstString("idpren", "idPren", "idprenotazione") != null -> JsonArray(listOf(payload))
+            else -> error("Transport booking response has no booking list")
+        }
+        else -> error("Transport booking response is not a list")
+    }
+    val objects = rows.map { row ->
+        row as? JsonObject ?: error("Transport booking list contains an invalid row")
+    }
+    check(objects.all { it.firstString("idpren", "idPren", "idprenotazione")?.isNotBlank() == true }) {
+        "Transport booking list contains an incomplete row"
+    }
+    val parsed = parseTransportBookings(JsonArray(objects))
+    check(parsed.size == objects.size) { "Transport booking list lost one or more rows" }
+    val total = root?.firstInt("total", "recordsTotal", "totalCount")
+    check(total == null || total >= 0) { "Transport booking count is invalid" }
+    return TransportBookingPage(parsed, objects.size, total)
+}
+
+private const val TRANSPORT_BOOKING_PAGE_SIZE = 50
+private const val MAX_TRANSPORT_BOOKING_PAGES = 20
+private const val MAX_TRANSPORT_BOOKINGS = TRANSPORT_BOOKING_PAGE_SIZE * MAX_TRANSPORT_BOOKING_PAGES
 
 private suspend fun RemoteUniBackendServiceEngine.selectTransportRouteForBookingList(
     sessionCookie: String,
     route: TransportRouteOption,
     bookingContext: TransportSessionBookingContext?,
-) {
+): Boolean {
     val fields =
         linkedMapOf<String, String>().apply {
             putAll(route.selectionFormFields)
@@ -177,10 +217,10 @@ private suspend fun RemoteUniBackendServiceEngine.selectTransportRouteForBooking
             .filterValues { value -> value.isNotBlank() }
 
     if (fields.isEmpty()) {
-        return
+        return true
     }
 
-    runCatching {
+    return runCatching {
         val response = submitTransportFormPost(
             endpoint = ApiConfig.transportBookingsPageEndpoint,
             sessionCookie = sessionCookie,
@@ -193,7 +233,7 @@ private suspend fun RemoteUniBackendServiceEngine.selectTransportRouteForBooking
             stepName = "prenotazioni.php.route",
             response = response,
         )
-    }
+    }.onFailure { if (it is CancellationException) throw it }.isSuccess
 }
 
 private fun MutableMap<String, String>.putIfMissing(key: String, value: String?) {
