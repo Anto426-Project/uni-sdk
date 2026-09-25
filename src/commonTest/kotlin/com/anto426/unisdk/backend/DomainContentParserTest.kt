@@ -212,5 +212,32 @@ class DomainContentParserTest {
         assertEquals(listOf("+39 222", "+39 111"), contacts.single().phones)
     }
 
+    @Test
+    fun contactsPreferFullExternalNumbersAndKeepExtensionsAndRealDetails() {
+        val contact = backend.parseUniversityContacts(json(
+            """[{"fullname":"Ada Lovelace","externalTelephone":"+39 0874 404 281 / +39 0874 404 493",
+                "tel1":"2281","internalTelephone":"2493","phones":["+39 0874 404 281"],
+                "role":"Professoressa","organization":"Dipartimento","officeHours":"Martedì 10:00",
+                "building":"Edificio II","city":"Campobasso"}]""",
+        )).single()
+
+        assertEquals("Ada Lovelace", contact.displayName)
+        assertEquals(listOf("+39 0874 404 281", "+39 0874 404 493", "2281", "2493"), contact.phones)
+        assertEquals("Professoressa", contact.role)
+        assertEquals("Martedì 10:00", contact.officeHours)
+        assertEquals("Edificio II", contact.building)
+    }
+
+    @Test
+    fun newsCategoriesUseTheActualUniversityDepartmentAndCourseSources() {
+        val news = backend.parseUniversityNews(json(
+            """[{"id":"one","title":"Ateneo","tipo":16},
+                {"id":"two","title":"Dipartimento","tipo":"14"},
+                {"id":"three","title":"Corso","tipo":"in evidenza","__newsSourceType":"Corso di studi"}]""",
+        ))
+
+        assertEquals(listOf("Ateneo", "Dipartimento", "Corso di studi"), news.map { it.category })
+    }
+
     private fun json(raw: String) = Json.parseToJsonElement(raw.trimIndent())
 }

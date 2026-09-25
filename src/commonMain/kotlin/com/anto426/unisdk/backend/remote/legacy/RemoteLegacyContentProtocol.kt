@@ -130,10 +130,7 @@ internal fun RemoteUniBackendServiceEngine.parseAttendanceHistory(
 internal suspend fun RemoteUniBackendServiceEngine.loadUniversityContactsByCategory(
     user: BackendUser,
 ): List<UniversityContact> {
-    val payload =
-        runCatching { getSyncJson(user, SyncServiceId.CONTACTS) }.getOrNull()
-            ?: return emptyList()
-    return parseUniversityContacts(payload)
+    return parseUniversityContacts(getSyncJson(user, SyncServiceId.CONTACTS))
 }
 
 internal fun RemoteUniBackendServiceEngine.parseUniversityContacts(
@@ -142,9 +139,11 @@ internal fun RemoteUniBackendServiceEngine.parseUniversityContacts(
     return extractContactObjects(payload).mapNotNull { item ->
         val firstName = item.firstString("nome", "name")?.trim()?.takeIf { it.isNotBlank() }
         val lastName = item.firstString("cognome", "surname")?.trim()?.takeIf { it.isNotBlank() }
-        val email = item.firstString("email_utente", "email")?.trim()?.takeIf { it.isNotBlank() }
-        val organization = item.firstString("struttura", "structure")?.trim()?.takeIf { it.isNotBlank() }
+        val email = item.firstString("email_utente", "email", "mail", "emailAddress")?.trim()?.takeIf { it.isNotBlank() }
+        val organization = item.firstString("struttura", "structure", "organization", "afferenza")?.trim()?.takeIf { it.isNotBlank() }
         val displayName = listOfNotNull(firstName, lastName).joinToString(" ").ifBlank {
+            item.firstString("fullname", "fullName", "displayName")?.trim().orEmpty()
+        }.ifBlank {
             organization ?: email ?: return@mapNotNull null
         }
         UniversityContact(
@@ -153,17 +152,13 @@ internal fun RemoteUniBackendServiceEngine.parseUniversityContacts(
             lastName = lastName,
             displayName = displayName,
             email = email,
-            phones =
-                listOfNotNull(
-                    item.firstString("tel1"), item.firstString("tel2"),
-                    item.firstString("tel3"), item.firstString("tel4"),
-                    item.firstString("telefono"), item.firstString("phone"),
-                    item.firstString("mobile"),
-                ).map(String::trim).filter(String::isNotBlank).distinct(),
+            phones = contactPhoneNumbers(item),
             organization = organization,
             address = item.firstString("indirizzo", "address")?.trim(),
-            building = item.firstString("edificio", "building")?.trim(),
-            city = item.firstString("citta", "city")?.trim(),
+            building = item.firstString("edificio", "building", "sede", "office")?.trim(),
+            city = item.firstString("citta", "city", "localita")?.trim(),
+            role = item.firstString("ruolo", "qualifica", "role")?.trim(),
+            officeHours = item.firstString("orarioRicevimento", "ricevimento", "officeHours")?.trim(),
         )
     }.distinctBy { contact ->
         // Compare complete records so repeated wrappers do not hide additional
@@ -171,6 +166,38 @@ internal fun RemoteUniBackendServiceEngine.parseUniversityContacts(
         // part of identity; retain the first record's display order.
         contact.copy(phones = contact.phones.sorted())
     }
+}
+
+private fun RemoteUniBackendServiceEngine.contactPhoneNumbers(item: JsonObject): List<String> {
+    val fields = listOfNotNull(
+        item.firstString("externalTelephone"), item.firstString("telefonoEsterno"), item.firstString("telEsterno"),
+        item.firstString("tel1"), item.firstString("tel2"),
+        item.firstString("tel3"), item.firstString("tel4"),
+        item.firstString("telefono"), item.firstString("telephone"), item.firstString("phone"),
+        item.firstString("phoneNumber"), item.firstString("numeroTelefono"),
+        item.firstString("mobile"), item.firstString("cellulare"), item.firstString("mobilePhone"),
+        item.firstString("internalTelephone"), item.firstString("telefonoInterno"),
+        item.firstString("telInterno"), item.firstString("interno"),
+    ) + listOfNotNull(item["phones"], item["phoneNumbers"]).flatMap { value ->
+        (value as? JsonArray)?.mapNotNull { entry ->
+            when (entry) {
+                is JsonPrimitive -> entry.contentOrNull()
+                is JsonObject -> entry.firstString("number", "value", "phone")
+                else -> null
+            }
+        }.orEmpty()
+    }
+    val numbers = fields.flatMap { field ->
+        field.split(';', '\n').flatMap { part ->
+            val slashParts = part.split(" / ")
+            if (slashParts.size > 1 && slashParts.all { value -> value.count(Char::isDigit) >= 6 }) slashParts
+            else listOf(part)
+        }
+    }.map(String::trim).filter(String::isNotBlank).distinct()
+    // A short extension is useful in the details, but must not displace a
+    // complete public number as the primary call action.
+    val (complete, extensions) = numbers.partition { it.count(Char::isDigit) >= 7 }
+    return complete + extensions
 }
 
 internal suspend fun RemoteUniBackendServiceEngine.loadUniversityNewsByCategory(
@@ -194,7 +221,9 @@ internal fun RemoteUniBackendServiceEngine.parseUniversityNews(
             summary = normalizeNewsText(item.firstString("descrizione", "description", "summary")),
             content = normalizeNewsText(item.firstString("contenuto", "content", "messaggio", "message")),
             publishedAt = item.firstString("data", "date", "dataPubblicazione"),
-            category = item.firstString("tipo", "type", "__newsSourceType", "categoria", "newsType"),
+            category = newsTypeLabel(item.firstString("tipo", "type", "categoria", "newsType"))
+                ?: newsTypeLabel(item.firstString("__newsSourceType"))
+                ?: item.firstString("tipo", "type", "categoria", "newsType"),
             sourceUrl = item.firstString("link", "url"),
         )
     }.distinctBy { listOf(it.id, it.title, it.publishedAt).joinToString("|") }
@@ -925,6 +954,10 @@ private fun RemoteUniBackendServiceEngine.extractContactObjects(payload: JsonEle
                 "email",
                 "struttura",
                 "structure",
+                "fullname",
+                "fullName",
+                "displayName",
+                "organization",
             ) != null
         if (hasContactFields) {
             collected += item

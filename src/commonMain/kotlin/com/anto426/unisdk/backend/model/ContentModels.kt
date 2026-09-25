@@ -43,4 +43,6 @@ data class UniversityContact(
     val address: String?,
     val building: String?,
     val city: String?,
+    val role: String? = null,
+    val officeHours: String? = null,
 )
