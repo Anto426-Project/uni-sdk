@@ -115,14 +115,6 @@ internal suspend fun RemoteUniBackendServiceEngine.bookTransportByCategory(
     AppLog.d(
         TRANSPORT_BOOKING_LOG_TAG,
         "bookTransportByCategory resolved booking context",
-        mapOf(
-            "routeCode" to normalizedRouteCode,
-            "date" to dateVariants.primary,
-            "direction" to normalizedDirection,
-            "iid" to iid,
-            "sid" to AppLog.mask(sid),
-            "username" to AppLog.mask(username),
-        ),
     )
 
     val basePayload =
@@ -184,9 +176,8 @@ internal suspend fun RemoteUniBackendServiceEngine.bookTransportByCategory(
         TRANSPORT_BOOKING_LOG_TAG,
         "route selection page loaded",
         mapOf(
-            "routeCode" to normalizedRouteCode,
             "statusCode" to routeSelectionResponse.statusCode,
-            "summary" to summarizeTransportHtmlForLog(routeSelectionResponse.body),
+            "responseLength" to routeSelectionResponse.body.length,
         ),
     )
     val createBookingPageResponse =
@@ -211,11 +202,8 @@ internal suspend fun RemoteUniBackendServiceEngine.bookTransportByCategory(
         TRANSPORT_BOOKING_LOG_TAG,
         "create booking page loaded",
         mapOf(
-            "routeCode" to normalizedRouteCode,
             "statusCode" to createBookingPageResponse.statusCode,
-            "sid" to AppLog.mask(createPageBasePayload["sid"]),
-            "iid" to createPageBasePayload["iid"],
-            "summary" to summarizeTransportHtmlForLog(createBookingPageResponse.body),
+            "responseLength" to createBookingPageResponse.body.length,
         ),
     )
     val finalizePayload =
@@ -236,10 +224,7 @@ internal suspend fun RemoteUniBackendServiceEngine.bookTransportByCategory(
         TRANSPORT_BOOKING_LOG_TAG,
         "temporary booking draft primed",
         mapOf(
-            "routeCode" to normalizedRouteCode,
-            "date" to dateVariants.primary,
-            "direction" to normalizedDirection,
-            "summary" to draftSnapshot?.let(::summarizeTransportHtmlForLog).orEmpty(),
+            "responseLength" to (draftSnapshot?.length ?: 0),
         ),
     )
     val bookingsBefore =
@@ -275,9 +260,8 @@ internal suspend fun RemoteUniBackendServiceEngine.bookTransportByCategory(
         TRANSPORT_BOOKING_LOG_TAG,
         "finalize booking response received",
         mapOf(
-            "routeCode" to normalizedRouteCode,
             "statusCode" to finalizeResponse.statusCode,
-            "summary" to summarizeTransportHtmlForLog(finalizeResponse.body),
+            "responseLength" to finalizeResponse.body.length,
         ),
     )
     val confirmationPayload =

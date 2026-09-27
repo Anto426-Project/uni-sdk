@@ -1346,11 +1346,6 @@ internal fun RemoteUniBackendServiceEngine.normalizeTransportHtmlText(raw: Strin
         .trim()
 }
 
-internal fun RemoteUniBackendServiceEngine.summarizeTransportHtmlForLog(raw: String): String {
-    val normalized = normalizeTransportHtmlText(raw)
-    return normalized.take(220).ifBlank { "-" }
-}
-
 internal fun RemoteUniBackendServiceEngine.ensureTransportBookingBodyAccepted(
     stepName: String,
     responseBody: String,
@@ -1365,9 +1360,8 @@ internal fun RemoteUniBackendServiceEngine.ensureTransportBookingBodyAccepted(
         "transport booking step body rejected",
         mapOf(
             "step" to stepName,
-            "summary" to summarizeTransportHtmlForLog(responseBody),
+            "responseLength" to responseBody.length,
         ),
-        error = error,
     )
     throw error
 }
@@ -1387,7 +1381,7 @@ internal fun RemoteUniBackendServiceEngine.ensureTransportBookingStepAccepted(
             mapOf(
                 "step" to stepName,
                 "statusCode" to response.statusCode,
-                "summary" to summarizeTransportHtmlForLog(response.body),
+                "responseLength" to response.body.length,
             ),
             error = error,
         )
