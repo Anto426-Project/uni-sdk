@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 60
     env:
       SDK_VERSION: 1.0.${{ github.run_number }}
+      NATIVE_DATA_DIR: /tmp/uni-sdk-konan-${{ github.run_id }}
     defaults:
       run:
         shell: bash
@@ -41,7 +42,10 @@ jobs:
       - name: Test and compile all published targets
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon --max-workers=2 -PsdkVersion="$SDK_VERSION" \
+          df -h . /tmp
+          mkdir -p "$NATIVE_DATA_DIR"
+          ./gradlew --no-daemon --max-workers=1 -PsdkVersion="$SDK_VERSION" \
+            -Pkonan.data.dir="$NATIVE_DATA_DIR" \
             :testAndroidHostTest :publishAllPublicationsToStagingRepository
       - name: Verify and package Maven repository
         run: |
@@ -63,7 +67,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          ./gradlew --no-daemon --max-workers=2 -PsdkVersion="$SDK_VERSION" \
+          ./gradlew --no-daemon --max-workers=1 -PsdkVersion="$SDK_VERSION" \
+            -Pkonan.data.dir="$NATIVE_DATA_DIR" \
             :publishAllPublicationsToGitHubPackagesRepository
       - name: Publish immutable SDK release
         env:
@@ -87,3 +92,6 @@ jobs:
           gh release create "$tag" build/maven-repository.zip build/maven-repository.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "SDK $SDK_VERSION" --notes-file release-notes.md --latest
+      - name: Remove temporary Kotlin Native data
+        if: always()
+        run: rm -rf -- "$NATIVE_DATA_DIR"
