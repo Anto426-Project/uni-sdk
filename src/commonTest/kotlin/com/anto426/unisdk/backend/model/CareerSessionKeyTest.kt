@@ -38,6 +38,20 @@ class CareerSessionKeyTest {
                 degreeName = "Docenza",
             )
 
-        assertEquals("professor|42|7|docenza", key)
+        assertEquals("professor|42|7", key)
+        assertEquals(
+            key,
+            buildCareerSessionKey(
+                teacherId = "42", dipId = "7", careerType = BackendCareerType.PROFESSOR,
+                degreeName = "Insegnamento", departmentName = "Dipartimento rinominato",
+            ),
+        )
+        assertNotEquals(
+            key,
+            buildCareerSessionKey(
+                teacherId = "42", dipId = "8", careerType = BackendCareerType.PROFESSOR,
+                degreeName = "Docenza",
+            ),
+        )
     }
 }

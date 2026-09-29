@@ -96,14 +96,17 @@ internal suspend fun RemoteUniBackendServiceEngine.authenticateProfile(
     }
 
     val registrationResponse = postJson(ApiConfig.registrationEndpoint, loginPayload)
-    resolveAuthenticationOutcome(registrationResponse.payload, username, selectedCareer)?.let {
-        return it
+    val registrationOutcome = resolveAuthenticationOutcome(registrationResponse.payload, username, selectedCareer)
+    registrationOutcome?.let {
+        if (selectedCareer == null || it is RemoteAuthenticationOutcome.Profile) return it
     }
 
     val loginCheckResponse = postJson(ApiConfig.loginCheckEndpoint, loginPayload)
     resolveAuthenticationOutcome(loginCheckResponse.payload, username, selectedCareer)?.let {
         return it
     }
+
+    registrationOutcome?.let { return it }
 
     val message =
         extractErrorMessage(registrationResponse.payload)
@@ -130,6 +133,7 @@ private fun RemoteUniBackendServiceEngine.resolveAuthenticationOutcome(
     if (careers.size > 1) {
         return RemoteAuthenticationOutcome.CareerSelectionRequired(careers)
     }
+    if (selectedCareer != null) return null
     profile?.let { profile ->
         return RemoteAuthenticationOutcome.Profile(profile)
     }
