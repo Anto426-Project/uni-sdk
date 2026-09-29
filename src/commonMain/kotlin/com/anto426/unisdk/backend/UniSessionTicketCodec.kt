@@ -1,7 +1,6 @@
 package com.anto426.unisdk.backend
 
 import com.anto426.unisdk.backend.model.BackendUser
-import com.anto426.unisdk.backend.model.withCanonicalCareerKeys
 import com.anto426.unisdk.platform.currentEpochMillis
 import com.anto426.unisdk.session.InvalidUniSessionTicketException
 import com.anto426.unisdk.session.UniSessionTicket
@@ -55,7 +54,7 @@ internal object UniSessionTicketCodec {
             ) {
                 throw InvalidUniSessionTicketException()
             }
-            payload.user.withCanonicalCareerKeys()
+            payload.user
         } catch (error: InvalidUniSessionTicketException) {
             throw error
         } catch (error: Throwable) {

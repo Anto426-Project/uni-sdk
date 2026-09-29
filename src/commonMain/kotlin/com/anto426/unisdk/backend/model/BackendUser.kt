@@ -252,32 +252,6 @@ internal fun mergeCareerSessions(vararg lists: List<BackendCareerSession>): List
     return mergedByKey.values.toList()
 }
 
-/** Migrates tickets written before professor keys stopped depending on portal labels. */
-internal fun BackendUser.withCanonicalCareerKeys(): BackendUser {
-    if (careers.isEmpty()) return this
-    val oldActiveKey = resolvedActiveCareerKey
-    val canonicalCareers = careers.map { career ->
-        career.copy(
-            key = buildCareerSessionKey(
-                matricola = career.matricola,
-                matId = career.matId,
-                stuId = career.stuId,
-                cdsId = career.cdsId,
-                dipId = career.dipId,
-                teacherId = career.teacherId,
-                careerType = career.type,
-                degreeName = career.degreeName,
-                departmentName = career.departmentName,
-            ),
-        )
-    }
-    val activeIndex = careers.indexOfFirst { it.key == oldActiveKey }
-    return copy(
-        activeCareerKey = canonicalCareers.getOrNull(activeIndex)?.key ?: oldActiveKey,
-        careers = mergeCareerSessions(canonicalCareers),
-    )
-}
-
 internal fun BackendCareerSession.withResolvedDataFrom(other: BackendCareerSession): BackendCareerSession =
     mergeWith(other)
 
