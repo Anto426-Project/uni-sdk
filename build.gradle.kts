@@ -39,6 +39,10 @@ kotlin {
         }
     }
 
+    jvm("desktop") {
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_21) }
+    }
+
     android {
         namespace = "com.anto426.unisdk"
         compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -70,6 +74,7 @@ kotlin {
     }
 
     sourceSets {
+        val desktopMain by getting { dependencies { implementation(libs.ktor.client.okhttp) } }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
         }

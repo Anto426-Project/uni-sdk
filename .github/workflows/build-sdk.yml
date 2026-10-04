@@ -52,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew --no-daemon --max-workers=1 -PsdkVersion="$SDK_VERSION" \
-            :testAndroidHostTest :publishAllPublicationsToStagingRepository
+            :desktopTest :testAndroidHostTest :publishAllPublicationsToStagingRepository
       - name: Verify and package Maven repository
         run: |
           python3 scripts/package_sdk.py --repository build/maven-repository \
