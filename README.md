@@ -1,7 +1,5 @@
 # UniSdk
 
-[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-
 Pure Kotlin Multiplatform (KMP) SDK for UniApp & Cineca API client communication.
 
 ## Features
@@ -41,12 +39,3 @@ la versione della dipendenza; le modifiche ai sorgenti locali non cambiano i bin
 `TransportService.loadTransportTicketImage(session, booking.ticketUrl)` scarica i byte originali con la sessione trasporti. Supporta immagini PNG/JPEG/GIF/WebP dirette e pagine HTML con una sola immagine, anche incorporata in base64. Verifica origine HTTPS e reindirizzamenti e limita la risposta a 3 MiB. Pagine di login, formati diversi e pagine con più immagini sono segnalati come errore. Salvataggio e lettura dei codici spettano al consumatore; l'SDK non espone cookie o SID.
 
 La lista delle prenotazioni viene pubblicata solo se ogni risposta e pagina del portale ha una struttura valida e il conteggio è coerente. Errori HTTP, JSON non valido, righe incomplete o paginazione interrotta causano un errore di caricamento: il consumatore può così mantenere l'ultima lista cifrata invece di scambiarli per una lista vuota. `parseTransportTravelDate` estrae la data effettiva anche quando il portale antepone il giorno della settimana.
-
-## Licenza
-
-Questo SDK è distribuito con licenza [Apache-2.0](LICENSE).
-Copyright 2026 Anto426. Le attribuzioni sono riportate in [NOTICE](NOTICE).
-
-I metadati Maven dichiarano la licenza Apache-2.0. Ogni pubblicazione comprende
-un archivio con classifier `licenses`; il pacchetto della Release include `LICENSE`,
-`NOTICE` e le eventuali licenze di terze parti, con i relativi SHA-256 in `sdk-info.json`.
