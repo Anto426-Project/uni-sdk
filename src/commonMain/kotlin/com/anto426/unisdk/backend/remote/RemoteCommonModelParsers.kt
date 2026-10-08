@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -217,7 +219,7 @@ internal fun validateAttendanceLocation(
     }
 
     if (deviceLatitude !in -90.0..90.0 || deviceLongitude !in -180.0..180.0) {
-        throw IllegalArgumentException("Coordinate GPS non valide.")
+        throw UniSdkArgumentException(UniSdkErrorCode.LOCATION_INVALID.value)
     }
 
     val normalizedQrAccuracy = qrGeo.accuracyMeters.takeIf { it > 0.0 } ?: 0.0

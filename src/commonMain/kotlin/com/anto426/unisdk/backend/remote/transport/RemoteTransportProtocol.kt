@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend.remote.transport
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.backend.logging.AppLog
@@ -64,10 +66,10 @@ private const val TRANSPORT_SID_SESSION_PREFIX = "__transport_sid_home__:"
 internal suspend fun RemoteUniBackendServiceEngine.loginTransportAndExtractSessionCookie(user: BackendUser): String {
     val username =
         user.username
-            ?: throw IllegalStateException("Username mancante nella sessione.")
+            ?: throw UniSdkException(UniSdkErrorCode.USERNAME_MISSING.value)
     val password =
         user.password
-            ?: throw IllegalStateException("Password mancante nella sessione.")
+            ?: throw UniSdkException(UniSdkErrorCode.PASSWORD_MISSING.value)
     val formBody =
         "username=${username.encodeURLParameter()}&password=${password.encodeURLParameter()}"
 
@@ -83,8 +85,8 @@ internal suspend fun RemoteUniBackendServiceEngine.loginTransportAndExtractSessi
         }
 
     if (response.status.value !in 200..399) {
-        throw IllegalStateException(
-            "Login trasporti fallito (HTTP ${response.status.value})."
+        throw UniSdkException(
+            UniSdkErrorCode.TRANSPORT_LOGIN_FAILED.value
         )
     }
 
@@ -117,9 +119,9 @@ internal suspend fun RemoteUniBackendServiceEngine.loginTransportAndExtractSessi
     if (sessionHandle != null) {
         return sessionHandle
     }
-    throw IllegalStateException(
-        "Login trasporti fallito: la risposta non contiene una sessione verificabile " +
-            "(status=${response.status.value})."
+    throw UniSdkException(
+        UniSdkErrorCode.TRANSPORT_LOGIN_SESSION_UNVERIFIED.value +
+            ""
     )
 }
 
@@ -294,7 +296,7 @@ internal suspend fun RemoteUniBackendServiceEngine.fetchTransportBookingsPayload
             header("X-Requested-With", "XMLHttpRequest")
         }
     if (response.status.value !in 200..299) {
-        throw IllegalStateException(
+        throw UniSdkException(
             backendString(Res.string.backend_transport_booking_error_http, response.status.value)
         )
     }
@@ -317,7 +319,7 @@ internal suspend fun RemoteUniBackendServiceEngine.submitTransportFormPost(
                 "${name.encodeURLParameter()}=${value.encodeURLParameter()}"
             }
     if (formBody.isBlank()) {
-        throw IllegalArgumentException("Parametri richiesta trasporti mancanti.")
+        throw UniSdkArgumentException(UniSdkErrorCode.TRANSPORT_REQUEST_PARAMETERS_MISSING.value)
     }
     val requestEndpoint = transportFormUrl(endpoint)
     val requestReferer = transportFormUrl(referer)
@@ -376,7 +378,7 @@ internal fun RemoteUniBackendServiceEngine.buildTransportDateVariants(input: Str
         )
     }
 
-    throw IllegalArgumentException("Formato data trasporto non valido: atteso ISO yyyy-MM-dd.")
+    throw UniSdkArgumentException(UniSdkErrorCode.TRANSPORT_DATE_FORMAT_INVALID.value)
 }
 
 internal fun RemoteUniBackendServiceEngine.normalizedTransportSessionCookie(sessionCookie: String): String {
@@ -581,7 +583,7 @@ internal suspend fun RemoteUniBackendServiceEngine.primeTransportBookingSelectio
     val normalizedDirection =
         when (direction.trim()) {
             "1", "2", "3" -> direction.trim()
-            else -> throw IllegalArgumentException("Direzione trasporto non valida.")
+            else -> throw UniSdkArgumentException(UniSdkErrorCode.TRANSPORT_BOOKING_DIRECTION_INVALID.value)
         }
 
     ensureTransportBookingStepAccepted(
@@ -655,8 +657,8 @@ private suspend fun RemoteUniBackendServiceEngine.fetchTransportTemporaryBooking
             header("X-Requested-With", "XMLHttpRequest")
         }
     if (response.status.value !in 200..299) {
-        throw IllegalStateException(
-            "Lettura della bozza trasporti fallita (HTTP ${response.status.value})."
+        throw UniSdkException(
+            UniSdkErrorCode.TRANSPORT_DRAFT_LOAD_FAILED.value
         )
     }
     return response.bodyAsText()
@@ -1224,7 +1226,7 @@ internal fun RemoteUniBackendServiceEngine.parseTransportOperationResponse(
 ): Result<String> {
     if (statusCode !in 200..399) {
         return Result.failure(
-            IllegalStateException("$errorFallback (HTTP $statusCode).")
+            UniSdkException(UniSdkErrorCode.fromValue(errorFallback) ?: UniSdkErrorCode.TRANSPORT_BOOKING_UNSUCCESSFUL, httpStatus = statusCode)
         )
     }
 
@@ -1252,12 +1254,12 @@ internal fun RemoteUniBackendServiceEngine.parseTransportOperationResponse(
 
     val errorMessage = extractTransportOperationError(payload, responseBody)
     if (explicitSuccess == false || (errorMessage != null && explicitSuccess != true)) {
-        return Result.failure(IllegalStateException(errorMessage ?: errorFallback))
+        return Result.failure(UniSdkException(errorFallback))
     }
 
     val message = extractTransportOperationMessage(payload, responseBody)
     if (message == null && requireSuccessEvidence && explicitSuccess != true) {
-        return Result.failure(IllegalStateException(errorFallback))
+        return Result.failure(UniSdkException(errorFallback))
     }
     return Result.success(message ?: successFallback)
 }
@@ -1354,7 +1356,7 @@ internal fun RemoteUniBackendServiceEngine.ensureTransportBookingBodyAccepted(
     if (errorMessage == null) {
         return
     }
-    val error = IllegalStateException(errorMessage)
+    val error = UniSdkException(UniSdkErrorCode.TRANSPORT_BOOKING_REQUEST_REJECTED)
     AppLog.e(
         "TransportBookingRemote",
         "transport booking step body rejected",
@@ -1372,7 +1374,7 @@ internal fun RemoteUniBackendServiceEngine.ensureTransportBookingStepAccepted(
 ) {
     if (response.statusCode !in 200..399) {
         val error =
-            IllegalStateException(
+            UniSdkException(
                 backendString(Res.string.backend_transport_booking_error_http, response.statusCode)
             )
         AppLog.e(

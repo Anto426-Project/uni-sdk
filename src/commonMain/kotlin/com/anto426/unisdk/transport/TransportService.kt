@@ -1,5 +1,7 @@
 package com.anto426.unisdk.transport
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.session.UniCredentials
 import com.anto426.unisdk.session.UniSession
 
@@ -15,7 +17,7 @@ interface TransportService {
      * [source] is the ticketUrl returned by loadTransportData. No session tokens leave the SDK.
      */
     suspend fun loadTransportTicketImage(session: TransportSession, source: String): ByteArray {
-        throw UnsupportedOperationException("Ticket image download is not supported")
+        throw UniSdkUnsupportedException(UniSdkErrorCode.TICKET_IMAGE_DOWNLOAD_UNSUPPORTED.value)
     }
 
     suspend fun bookTransport(

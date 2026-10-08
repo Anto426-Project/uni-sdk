@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 internal enum class TransportBookingProtocolState {
     SESSION_OPEN,
     ROUTE_SELECTED,
@@ -34,7 +36,7 @@ internal class TransportBookingProtocol {
         next: TransportBookingProtocolState,
     ) {
         check(state == expected) {
-            "Invalid transport protocol transition: $state -> $next (expected $expected)"
+            UniSdkErrorCode.TRANSPORT_PROTOCOL_STATE_INVALID.value
         }
         state = next
     }

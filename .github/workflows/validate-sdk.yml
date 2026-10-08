@@ -1,0 +1,39 @@
+name: Validate SDK
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6.0.1
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4.0.1
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v6.3.0
+      - name: Test Android and desktop, compile both iOS targets
+        run: ./gradlew --no-daemon --max-workers=2 testAndroidHostTest desktopTest compileKotlinIosArm64 compileKotlinIosSimulatorArm64
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: sdk-test-results-${{ github.run_id }}
+          path: build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7

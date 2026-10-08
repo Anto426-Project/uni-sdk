@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend.remote.professor
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.RemoteUniBackendServiceEngine
 import com.anto426.unisdk.backend.model.BackendCareerType
 import com.anto426.unisdk.backend.model.BackendUser
@@ -18,7 +20,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadProfessorDashboardByCateg
     user: BackendUser,
 ): ProfessorDashboardData = coroutineScope {
     require(user.activeCareerType == BackendCareerType.PROFESSOR) {
-        "Il profilo attivo non è un profilo docente."
+        UniSdkErrorCode.PROFESSOR_PROFILE_REQUIRED.value
     }
 
     val teachings = async { loadProfessorSection(user, LegacyFeatureRoute.TEACHINGS) }

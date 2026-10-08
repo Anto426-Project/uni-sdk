@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend.remote.profile
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.backend.remote.cineca.*
 import com.anto426.unisdk.backend.remote.auth.*
@@ -348,7 +350,7 @@ internal suspend fun RemoteUniBackendServiceEngine.performDeviceDisconnect(
 ) {
     val localToken =
         user.token?.trim()?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException(backendString(Res.string.backend_token_session_not_available))
+            ?: throw UniSdkException(backendString(Res.string.backend_token_session_not_available))
     val payload = buildJsonObject {
         // Legacy endpoint commonly consumes `token` as target session token.
         put("token", targetToken)
@@ -370,15 +372,6 @@ internal suspend fun RemoteUniBackendServiceEngine.performDeviceDisconnect(
         status == null || status == "ok" || status == "success" || status == "1"
 
     if (response.statusCode !in 200..299 || !success) {
-        val message =
-            root?.firstString(
-                "messaggio",
-                "message",
-                "errore",
-                "error",
-                "detail"
-            )
-                ?: "Disconnessione dispositivo non riuscita."
-        throw IllegalStateException(message)
+        throw UniSdkException(UniSdkErrorCode.DEVICE_OPERATION_FAILED)
     }
 }

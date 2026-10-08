@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.platform.currentEpochMillis
 import com.anto426.unisdk.session.InvalidUniSessionTicketException
@@ -24,8 +26,8 @@ internal object UniSessionTicketCodec {
     }
 
     fun encode(user: BackendUser): UniSessionTicket {
-        require(user.username.isNullOrEmpty()) { "A session ticket cannot contain a username" }
-        require(user.password.isNullOrEmpty()) { "A session ticket cannot contain a password" }
+        require(user.username.isNullOrEmpty()) { UniSdkErrorCode.SESSION_TICKET_CONTAINS_USERNAME.value }
+        require(user.password.isNullOrEmpty()) { UniSdkErrorCode.SESSION_TICKET_CONTAINS_PASSWORD.value }
         val payload =
             json.encodeToString(
                 UniSessionTicketPayload(

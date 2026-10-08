@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsChannel
@@ -19,7 +21,7 @@ internal suspend fun RemoteUniBackendServiceEngine.downloadTransportTicketImage(
     sessionHandle: String,
     source: String,
 ): ByteArray {
-    require(source.isNotBlank()) { "Ticket image source is missing" }
+    require(source.isNotBlank()) { UniSdkErrorCode.TICKET_IMAGE_SOURCE_MISSING.value }
     val ticketClient = client.config { followRedirects = false }
     try {
         var target = ticketImageUrl(ApiConfig.transportBase + "/", source)
@@ -32,27 +34,27 @@ internal suspend fun RemoteUniBackendServiceEngine.downloadTransportTicketImage(
             }.execute { response ->
                 if (response.status.value in 300..399) {
                     val location = response.headers[HttpHeaders.Location]
-                        ?: error("Ticket redirect is missing its location")
+                        ?: error(UniSdkErrorCode.TICKET_REDIRECT_LOCATION_MISSING.value)
                     target = ticketImageUrl(target, location)
                 } else {
-                    check(response.status.isSuccess()) { "Ticket download failed (${response.status.value})" }
+                    check(response.status.isSuccess()) { UniSdkErrorCode.TICKET_DOWNLOAD_FAILED.value }
                     val bytes = response.bodyAsChannel().readRemaining((MAX_TICKET_BYTES + 1).toLong()).readByteArray()
-                    require(bytes.size in 1..MAX_TICKET_BYTES) { "Ticket image is empty or too large" }
+                    require(bytes.size in 1..MAX_TICKET_BYTES) { UniSdkErrorCode.TICKET_IMAGE_SIZE_INVALID.value }
                     if (isTicketImage(bytes)) {
                         image = bytes
                     } else {
                         val contentType = response.headers[HttpHeaders.ContentType].orEmpty()
-                        check(contentType.startsWith("text/html", ignoreCase = true)) { "Ticket response is not an image" }
+                        check(contentType.startsWith("text/html", ignoreCase = true)) { UniSdkErrorCode.TICKET_IMAGE_FORMAT_INVALID.value }
                         val images = ticketHtmlImageSources(bytes.decodeToString())
                         // Do not mistake a portal logo or an arbitrary image for the actual ticket.
-                        check(images.size == 1) { "Ticket page does not contain a single identifiable image" }
+                        check(images.size == 1) { UniSdkErrorCode.TICKET_IMAGE_AMBIGUOUS.value }
                         target = ticketImageUrl(target, images.single())
                     }
                 }
             }
             image?.let { return it }
         }
-        error("Too many ticket redirects or nested pages")
+        error(UniSdkErrorCode.TICKET_REDIRECT_LIMIT_EXCEEDED.value)
     } finally {
         ticketClient.close()
     }
@@ -73,14 +75,14 @@ private fun ticketImageUrl(base: String, source: String): String {
 private fun validateTicketUrl(value: String) {
     val url = Url(value)
     require(url.protocol.name == "https" && url.host == Url(ApiConfig.transportBase).host &&
-        url.port == 443 && url.user == null && url.password == null) { "Untrusted ticket image URL" }
+        url.port == 443 && url.user == null && url.password == null) { UniSdkErrorCode.TICKET_IMAGE_URL_UNTRUSTED.value }
 }
 
 private fun decodeTicketDataUri(value: String): ByteArray {
-    require(value.length <= MAX_TICKET_BYTES * 4 / 3 + 100) { "Ticket image is too large" }
-    require(value.substringBefore(',').endsWith(";base64")) { "Unsupported ticket image data URI" }
+    require(value.length <= MAX_TICKET_BYTES * 4 / 3 + 100) { UniSdkErrorCode.TICKET_IMAGE_TOO_LARGE.value }
+    require(value.substringBefore(',').endsWith(";base64")) { UniSdkErrorCode.TICKET_DATA_URI_UNSUPPORTED.value }
     return Base64.decode(value.substringAfter(',')).also {
-        require(it.size in 1..MAX_TICKET_BYTES && isTicketImage(it)) { "Invalid ticket image" }
+        require(it.size in 1..MAX_TICKET_BYTES && isTicketImage(it)) { UniSdkErrorCode.TICKET_IMAGE_INVALID.value }
     }
 }
 

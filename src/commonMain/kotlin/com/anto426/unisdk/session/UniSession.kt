@@ -1,5 +1,7 @@
 package com.anto426.unisdk.session
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.model.LoginCareerOption
 import com.anto426.unisdk.backend.model.BackendCareerType
 
@@ -34,8 +36,8 @@ class UniSessionTicket private constructor(payload: ByteArray) {
 
     companion object {
         fun restore(payload: ByteArray): UniSessionTicket {
-            require(payload.isNotEmpty()) { "A session ticket cannot be empty" }
-            require(payload.size <= MAX_TICKET_BYTES) { "The session ticket is too large" }
+            require(payload.isNotEmpty()) { UniSdkErrorCode.SESSION_TICKET_EMPTY.value }
+            require(payload.size <= MAX_TICKET_BYTES) { UniSdkErrorCode.SESSION_TICKET_TOO_LARGE.value }
             return UniSessionTicket(payload)
         }
 
@@ -46,7 +48,7 @@ class UniSessionTicket private constructor(payload: ByteArray) {
 }
 
 class InvalidUniSessionException internal constructor() :
-    IllegalStateException("The Uni session is closed or belongs to another SDK instance")
+    UniSdkException(UniSdkErrorCode.SESSION_INVALID.value)
 
 data class UniUserProfile(
     val id: String,
@@ -100,4 +102,4 @@ sealed interface SessionResumeResult {
 }
 
 class InvalidUniSessionTicketException internal constructor(cause: Throwable? = null) :
-    IllegalArgumentException("The Uni session ticket is malformed or incompatible", cause)
+    UniSdkArgumentException(UniSdkErrorCode.SESSION_TICKET_INVALID.value, cause)

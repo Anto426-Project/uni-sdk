@@ -39,3 +39,22 @@ la versione della dipendenza; le modifiche ai sorgenti locali non cambiano i bin
 `TransportService.loadTransportTicketImage(session, booking.ticketUrl)` scarica i byte originali con la sessione trasporti. Supporta immagini PNG/JPEG/GIF/WebP dirette e pagine HTML con una sola immagine, anche incorporata in base64. Verifica origine HTTPS e reindirizzamenti e limita la risposta a 3 MiB. Pagine di login, formati diversi e pagine con più immagini sono segnalati come errore. Salvataggio e lettura dei codici spettano al consumatore; l'SDK non espone cookie o SID.
 
 La lista delle prenotazioni viene pubblicata solo se ogni risposta e pagina del portale ha una struttura valida e il conteggio è coerente. Errori HTTP, JSON non valido, righe incomplete o paginazione interrotta causano un errore di caricamento: il consumatore può così mantenere l'ultima lista cifrata invece di scambiarli per una lista vuota. `parseTransportTravelDate` estrae la data effettiva anche quando il portale antepone il giorno della settimana.
+
+## Codici di errore
+
+Tutti i codici pubblici sono dichiarati in
+[`UniSdkErrors.kt`](src/commonMain/kotlin/com/anto426/unisdk/errors/UniSdkErrors.kt).
+`UniSdkErrorCode.value` è un identificatore stabile, per esempio
+`UNI_AUTH_INVALID_CREDENTIALS`. I messaggi localizzati appartengono all'app.
+
+Le eccezioni implementano `UniSdkFailure` e mantengono i contratti di catch
+`IllegalStateException` / `IllegalArgumentException`. Il campo `errorCode` consente
+al chiamante di gestire gli errori senza interpretare frasi. `httpStatus` conserva
+lo stato HTTP quando disponibile; `cause` conserva la causa diagnostica.
+`uniSdkErrorCode()` riconosce anche i codici delle validazioni.
+
+Le operazioni pubbliche normalizzano errori di rete e risposta. Le cancellazioni
+del chiamante vengono propagate senza conversione e le eccezioni di sessione
+conservano il loro tipo. I testi delle risposte di errore del portale non diventano
+messaggi da mostrare all'utente. Le risorse `backend_*` esistenti restano compatibili,
+ma le risorse di errore restituiscono il codice invece del testo.

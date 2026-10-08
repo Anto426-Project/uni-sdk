@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend.remote.legacy
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.remote.migration.LegacyFeatureItem
 import com.anto426.unisdk.backend.remote.migration.extractGenericFeatureItems
 import com.anto426.unisdk.backend.remote.common.*
@@ -1198,10 +1200,10 @@ private suspend fun RemoteUniBackendServiceEngine.loadFeatureFromSyncWithNullPar
     serviceId: Int,
 ): JsonElement? {
     val token =
-        user.token ?: throw IllegalStateException("Token mancante nella sessione.")
+        user.token ?: throw UniSdkException(UniSdkErrorCode.TOKEN_MISSING.value)
     val password =
         user.password
-            ?: throw IllegalStateException("Password mancante nella sessione.")
+            ?: throw UniSdkException(UniSdkErrorCode.PASSWORD_MISSING.value)
     val deviceUid =
         currentDeviceAuthorizationUid()?.trim()?.takeIf { it.isNotBlank() }
             ?: "uuid"

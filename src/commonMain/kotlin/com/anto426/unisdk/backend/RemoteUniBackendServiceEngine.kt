@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.sdkCall
+
 import com.anto426.unisdk.backend.remote.auth.*
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.remote.legacy.*
@@ -113,34 +115,36 @@ class RemoteUniBackendServiceEngine(
         credentials: UniCredentials,
         selectedCareer: LoginCareerOption?,
     ): AuthenticationResult {
-        val sessionEngine = RemoteUniBackendServiceEngine(createDefaultBackendHttpClient())
-        return try {
-            when (
-                val outcome =
-                    sessionEngine.loginByCategory(
-                    username = credentials.username,
-                    password = credentials.password,
-                    selectedCareer = selectedCareer,
-                )
-            ) {
-                is LoginOutcome.CareerSelectionRequired -> {
-                    sessionEngine.client.close()
-                    AuthenticationResult.CareerSelectionRequired(outcome.careers)
-                }
-
-                is LoginOutcome.Authenticated -> {
-                    val storedUser = outcome.user.copy(username = null, password = null)
-                    val session = uniSessionVault.register(storedUser, sessionEngine)
-                    AuthenticationResult.Authenticated(
-                        session = session,
-                        ticket = UniSessionTicketCodec.encode(storedUser),
-                        profile = storedUser.toPublicProfile(),
+        return sdkCall {
+            val sessionEngine = RemoteUniBackendServiceEngine(createDefaultBackendHttpClient())
+            return try {
+                when (
+                    val outcome =
+                        sessionEngine.loginByCategory(
+                        username = credentials.username,
+                        password = credentials.password,
+                        selectedCareer = selectedCareer,
                     )
+                ) {
+                    is LoginOutcome.CareerSelectionRequired -> {
+                        sessionEngine.client.close()
+                        AuthenticationResult.CareerSelectionRequired(outcome.careers)
+                    }
+
+                    is LoginOutcome.Authenticated -> {
+                        val storedUser = outcome.user.copy(username = null, password = null)
+                        val session = uniSessionVault.register(storedUser, sessionEngine)
+                        AuthenticationResult.Authenticated(
+                            session = session,
+                            ticket = UniSessionTicketCodec.encode(storedUser),
+                            profile = storedUser.toPublicProfile(),
+                        )
+                    }
                 }
+            } catch (error: Throwable) {
+                sessionEngine.client.close()
+                throw error
             }
-        } catch (error: Throwable) {
-            sessionEngine.client.close()
-            throw error
         }
     }
 
@@ -148,28 +152,30 @@ class RemoteUniBackendServiceEngine(
         ticket: UniSessionTicket,
         credentials: UniCredentials,
     ): SessionResumeResult {
-        val storedUser = UniSessionTicketCodec.decode(ticket)
-        val sessionEngine = RemoteUniBackendServiceEngine(createDefaultBackendHttpClient())
-        val callUser =
-            storedUser.copy(
-                username = credentials.username,
-                password = credentials.password,
-            )
-        return try {
-            if (!sessionEngine.isSessionValidByCategory(callUser)) {
-                sessionEngine.client.close()
-                SessionResumeResult.ReauthenticationRequired
-            } else {
-                val session = uniSessionVault.register(storedUser, sessionEngine)
-                SessionResumeResult.Resumed(
-                    session = session,
-                    ticket = UniSessionTicketCodec.encode(storedUser),
-                    profile = storedUser.toPublicProfile(),
+        return sdkCall {
+            val storedUser = UniSessionTicketCodec.decode(ticket)
+            val sessionEngine = RemoteUniBackendServiceEngine(createDefaultBackendHttpClient())
+            val callUser =
+                storedUser.copy(
+                    username = credentials.username,
+                    password = credentials.password,
                 )
+            return try {
+                if (!sessionEngine.isSessionValidByCategory(callUser)) {
+                    sessionEngine.client.close()
+                    SessionResumeResult.ReauthenticationRequired
+                } else {
+                    val session = uniSessionVault.register(storedUser, sessionEngine)
+                    SessionResumeResult.Resumed(
+                        session = session,
+                        ticket = UniSessionTicketCodec.encode(storedUser),
+                        profile = storedUser.toPublicProfile(),
+                    )
+                }
+            } catch (error: Throwable) {
+                sessionEngine.client.close()
+                throw error
             }
-        } catch (error: Throwable) {
-            sessionEngine.client.close()
-            throw error
         }
     }
 
@@ -177,13 +183,17 @@ class RemoteUniBackendServiceEngine(
         session: UniSession,
         credentials: UniCredentials,
     ): Boolean {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.isSessionValidByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.isSessionValidByCategory(resolved.user)
+        }
     }
 
     override suspend fun closeSession(session: UniSession) {
-        transportSessionVault.invalidateOwnedBy(session).forEach(TransportConnection::close)
-        uniSessionVault.invalidate(session).close()
+        return sdkCall {
+            transportSessionVault.invalidateOwnedBy(session).forEach(TransportConnection::close)
+            uniSessionVault.invalidate(session).close()
+        }
     }
 
     private suspend fun resolveSession(
@@ -232,32 +242,40 @@ class RemoteUniBackendServiceEngine(
         session: UniSession,
         credentials: UniCredentials,
     ): CareerData {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadCareerByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadCareerByCategory(resolved.user)
+        }
     }
 
     override suspend fun loadProfessorDashboard(
         session: UniSession,
         credentials: UniCredentials,
     ): ProfessorDashboardData {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadProfessorDashboardByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadProfessorDashboardByCategory(resolved.user)
+        }
     }
 
     override suspend fun loadStudyPlan(
         session: UniSession,
         credentials: UniCredentials,
     ): StudyPlanData {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadStudyPlanByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadStudyPlanByCategory(resolved.user)
+        }
     }
 
     override suspend fun loadExamRounds(
         session: UniSession,
         credentials: UniCredentials,
     ): List<ExamRoundData> {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadExamRoundsByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadExamRoundsByCategory(resolved.user)
+        }
     }
 
     override suspend fun loadCourseSyllabus(
@@ -265,8 +283,10 @@ class RemoteUniBackendServiceEngine(
         credentials: UniCredentials,
         adsceId: String
     ): CourseSyllabusData {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadCourseSyllabusByCategory(resolved.user, adsceId)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadCourseSyllabusByCategory(resolved.user, adsceId)
+        }
     }
 
     override suspend fun bookExamRound(
@@ -274,8 +294,10 @@ class RemoteUniBackendServiceEngine(
         credentials: UniCredentials,
         round: ExamRoundData,
     ): String {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.bookExamRoundByCategory(resolved.user, round)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.bookExamRoundByCategory(resolved.user, round)
+        }
     }
 
     override suspend fun cancelExamRound(
@@ -283,8 +305,10 @@ class RemoteUniBackendServiceEngine(
         credentials: UniCredentials,
         round: ExamRoundData,
     ): String {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.cancelExamRoundByCategory(resolved.user, round)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.cancelExamRoundByCategory(resolved.user, round)
+        }
     }
 
     internal suspend fun loadCourseProfessorNames(
@@ -731,67 +755,81 @@ class RemoteUniBackendServiceEngine(
         session: UniSession,
         credentials: UniCredentials,
     ): TaxesData {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadTaxesByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadTaxesByCategory(resolved.user)
+        }
     }
 
     override suspend fun openTransportSession(
         session: UniSession,
         credentials: UniCredentials,
     ): TransportSession {
-        val parent = resolveSession(session, credentials)
-        val isolatedEngine = RemoteUniBackendServiceEngine(createDefaultBackendHttpClient())
-        return try {
-            val connection =
-                TransportConnection(
-                    owner = session,
-                    engine = isolatedEngine,
-                    sessionHandle =
-                        isolatedEngine.createTransportBookingSessionByCategory(parent.user),
-                )
-            transportSessionVault.register(connection)
-        } catch (error: Throwable) {
-            isolatedEngine.client.close()
-            throw error
+        return sdkCall {
+            val parent = resolveSession(session, credentials)
+            val isolatedEngine = RemoteUniBackendServiceEngine(createDefaultBackendHttpClient())
+            return try {
+                val connection =
+                    TransportConnection(
+                        owner = session,
+                        engine = isolatedEngine,
+                        sessionHandle =
+                            isolatedEngine.createTransportBookingSessionByCategory(parent.user),
+                    )
+                transportSessionVault.register(connection)
+            } catch (error: Throwable) {
+                isolatedEngine.client.close()
+                throw error
+            }
         }
     }
 
     override suspend fun loadTransportData(session: TransportSession): TransportData {
-        val connection = transportSessionVault.resolve(session)
-        return connection.engine.loadTransportDataByCategory(connection.sessionHandle)
+        return sdkCall {
+            val connection = transportSessionVault.resolve(session)
+            return connection.engine.loadTransportDataByCategory(connection.sessionHandle)
+        }
     }
 
     override suspend fun loadTransportTicketImage(session: TransportSession, source: String): ByteArray {
-        val connection = transportSessionVault.resolve(session)
-        return connection.engine.downloadTransportTicketImage(connection.sessionHandle, source)
+        return sdkCall {
+            val connection = transportSessionVault.resolve(session)
+            return connection.engine.downloadTransportTicketImage(connection.sessionHandle, source)
+        }
     }
 
     override suspend fun bookTransport(
         session: TransportSession,
         request: TransportBookingRequest,
     ): TransportActionResult {
-        val connection = transportSessionVault.resolve(session)
-        return connection.engine.bookTransportByCategory(
-            sessionHandle = connection.sessionHandle,
-            routeCode = request.routeCode,
-            date = request.date.toString(),
-            direction = request.direction.toBackendValue(),
-        )
+        return sdkCall {
+            val connection = transportSessionVault.resolve(session)
+            return connection.engine.bookTransportByCategory(
+                sessionHandle = connection.sessionHandle,
+                routeCode = request.routeCode,
+                date = request.date.toString(),
+                direction = request.direction.toBackendValue(),
+            )
+        }
     }
 
     override suspend fun deleteTransportBooking(
         session: TransportSession,
         bookingId: String,
     ): TransportActionResult {
-        val connection = transportSessionVault.resolve(session)
-        return connection.engine.deleteTransportBookingByCategory(
-            sessionHandle = connection.sessionHandle,
-            bookingId = bookingId,
-        )
+        return sdkCall {
+            val connection = transportSessionVault.resolve(session)
+            return connection.engine.deleteTransportBookingByCategory(
+                sessionHandle = connection.sessionHandle,
+                bookingId = bookingId,
+            )
+        }
     }
 
     override suspend fun closeTransportSession(session: TransportSession) {
-        transportSessionVault.invalidate(session).close()
+        return sdkCall {
+            transportSessionVault.invalidate(session).close()
+        }
     }
 
     internal suspend fun invalidateAllTransportSessions() {
@@ -814,8 +852,10 @@ class RemoteUniBackendServiceEngine(
         session: UniSession,
         credentials: UniCredentials,
     ): StudentDetailsData {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadStudentDetailsByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadStudentDetailsByCategory(resolved.user)
+        }
     }
 
     override suspend fun loadProfileImage(
@@ -823,16 +863,20 @@ class RemoteUniBackendServiceEngine(
         credentials: UniCredentials,
         source: String,
     ): ByteArray {
-        val resolved = resolveSession(session, credentials)
-        return loadProfileImageBySource(source)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return loadProfileImageBySource(source)
+        }
     }
 
     override suspend fun loadConnectedDevices(
         session: UniSession,
         credentials: UniCredentials,
     ): List<ConnectedDeviceData> {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadConnectedDevicesByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadConnectedDevicesByCategory(resolved.user)
+        }
     }
 
     override suspend fun disconnectDevice(
@@ -840,16 +884,20 @@ class RemoteUniBackendServiceEngine(
         credentials: UniCredentials,
         targetToken: String,
     ): String {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.disconnectDeviceByCategory(resolved.user, targetToken)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.disconnectDeviceByCategory(resolved.user, targetToken)
+        }
     }
 
     override suspend fun disconnectAllOtherDevices(
         session: UniSession,
         credentials: UniCredentials,
     ): String {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.disconnectAllOtherDevicesByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.disconnectAllOtherDevicesByCategory(resolved.user)
+        }
     }
 
     override suspend fun registerAttendance(
@@ -860,38 +908,46 @@ class RemoteUniBackendServiceEngine(
         deviceLongitude: Double?,
         deviceAccuracyMeters: Double?,
     ): String {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.registerAttendanceByCategory(
-            user = resolved.user,
-            qrCode = qrCode,
-            deviceLatitude = deviceLatitude,
-            deviceLongitude = deviceLongitude,
-            deviceAccuracyMeters = deviceAccuracyMeters,
-        )
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.registerAttendanceByCategory(
+                user = resolved.user,
+                qrCode = qrCode,
+                deviceLatitude = deviceLatitude,
+                deviceLongitude = deviceLongitude,
+                deviceAccuracyMeters = deviceAccuracyMeters,
+            )
+        }
     }
 
     override suspend fun loadAttendanceHistory(
         session: UniSession,
         credentials: UniCredentials,
     ): List<AttendanceRecord> {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadAttendanceHistoryByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadAttendanceHistoryByCategory(resolved.user)
+        }
     }
 
     override suspend fun loadUniversityNews(
         session: UniSession,
         credentials: UniCredentials,
     ): List<UniversityNews> {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadUniversityNewsByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadUniversityNewsByCategory(resolved.user)
+        }
     }
 
     override suspend fun loadUniversityContacts(
         session: UniSession,
         credentials: UniCredentials,
     ): List<UniversityContact> {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadUniversityContactsByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadUniversityContactsByCategory(resolved.user)
+        }
     }
 
     override suspend fun loadAppUpdateInfo(
@@ -906,16 +962,18 @@ class RemoteUniBackendServiceEngine(
         )
 
     internal suspend fun getGenericJson(url: String): JsonElement? {
-        val response =
-            client.get(url) {
-                header(HttpHeaders.Accept, "application/json")
-                header(HttpHeaders.UserAgent, "UniApp")
-            }
+        return sdkCall {
+            val response =
+                client.get(url) {
+                    header(HttpHeaders.Accept, "application/json")
+                    header(HttpHeaders.UserAgent, "UniApp")
+                }
 
-        if (response.status.value !in 200..299) {
-            return null
+            if (response.status.value !in 200..299) {
+                return null
+            }
+            return parseJson(response.bodyAsText())
         }
-        return parseJson(response.bodyAsText())
     }
 
     override suspend fun loadSurveyFirstPage(
@@ -924,20 +982,24 @@ class RemoteUniBackendServiceEngine(
         courseId: String,
         tagList: String,
     ): SurveyFirstPageData {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadSurveyFirstPageByCategory(
-            resolved.user,
-            courseId,
-            tagList,
-        )
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadSurveyFirstPageByCategory(
+                resolved.user,
+                courseId,
+                tagList,
+            )
+        }
     }
 
     override suspend fun loadSurveyCourses(
         session: UniSession,
         credentials: UniCredentials,
     ): List<SurveyCourseData> {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadSurveyCoursesByCategory(resolved.user)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadSurveyCoursesByCategory(resolved.user)
+        }
     }
 
     override suspend fun loadSurveyQuestions(
@@ -946,12 +1008,14 @@ class RemoteUniBackendServiceEngine(
         courseId: String,
         request: SurveySaveRequest,
     ): SurveyFirstPageData {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadSurveyQuestionsByCategory(
-            resolved.user,
-            courseId,
-            request,
-        )
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadSurveyQuestionsByCategory(
+                resolved.user,
+                courseId,
+                request,
+            )
+        }
     }
 
     override suspend fun loadSurveyCompilationStatus(
@@ -959,8 +1023,10 @@ class RemoteUniBackendServiceEngine(
         credentials: UniCredentials,
         adCod: String
     ): Boolean {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.loadSurveyCompilationStatusByCategory(resolved.user, adCod)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.loadSurveyCompilationStatusByCategory(resolved.user, adCod)
+        }
     }
 
     override suspend fun saveSurvey(
@@ -969,8 +1035,10 @@ class RemoteUniBackendServiceEngine(
         courseId: String,
         request: SurveySaveRequest,
     ): String {
-        val resolved = resolveSession(session, credentials)
-        return resolved.engine.saveSurveyByCategory(resolved.user, courseId, request)
+        return sdkCall {
+            val resolved = resolveSession(session, credentials)
+            return resolved.engine.saveSurveyByCategory(resolved.user, courseId, request)
+        }
     }
 
 }

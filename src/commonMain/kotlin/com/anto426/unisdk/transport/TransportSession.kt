@@ -1,5 +1,7 @@
 package com.anto426.unisdk.transport
 
+import com.anto426.unisdk.errors.*
+
 /**
  * Opaque capability granting access to one authenticated transport-portal session.
  *
@@ -12,4 +14,4 @@ class TransportSession internal constructor() {
 }
 
 class InvalidTransportSessionException internal constructor() :
-    IllegalStateException("The transport session is closed or belongs to another SDK instance")
+    UniSdkException(UniSdkErrorCode.TRANSPORT_SESSION_INVALID.value)

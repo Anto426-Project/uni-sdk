@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend.remote.auth
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.remote.profile.*
 import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.backend.remote.common.*
@@ -108,14 +110,7 @@ internal suspend fun RemoteUniBackendServiceEngine.authenticateProfile(
 
     registrationOutcome?.let { return it }
 
-    val message =
-        extractErrorMessage(registrationResponse.payload)
-            ?: extractErrorMessage(loginCheckResponse.payload)
-            ?: defaultLoginErrorMessage(
-                registrationStatus = registrationResponse.statusCode,
-                loginCheckStatus = loginCheckResponse.statusCode,
-            )
-    throw IllegalStateException(message)
+    throw UniSdkException(defaultLoginErrorMessage(registrationResponse.statusCode, loginCheckResponse.statusCode))
 }
 
 private fun RemoteUniBackendServiceEngine.resolveAuthenticationOutcome(
@@ -312,8 +307,8 @@ private fun RemoteUniBackendServiceEngine.defaultLoginErrorMessage(
     val firstErrorStatus =
         listOf(registrationStatus, loginCheckStatus).firstOrNull { it !in 200..299 }
     return when (firstErrorStatus) {
-        400 -> "Dati non validi. Verifica username e password."
-        401, 403 -> "Credenziali non valide."
+        400 -> UniSdkErrorCode.AUTH_INVALID_CREDENTIALS.value
+        401, 403 -> UniSdkErrorCode.AUTH_INVALID_CREDENTIALS.value
         null -> backendString(Res.string.backend_login_failed_check_credentials)
         else -> backendString(Res.string.backend_login_failed_http, firstErrorStatus)
     }

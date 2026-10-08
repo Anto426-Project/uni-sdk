@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.remote.transport.*
 import com.anto426.unisdk.transport.TransportActionResult
 import com.anto426.unisdk.transport.TransportBooking
@@ -52,7 +54,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadTransportDataByCategory(
                 ?: candidate
         }
     check(enrichedRouteCandidates.any { it.code.isNotBlank() }) {
-        "Transport route discovery did not produce a complete booking list"
+        UniSdkErrorCode.TRANSPORT_DISCOVERY_INCOMPLETE.value
     }
 
     var selectedRoute =
@@ -142,22 +144,22 @@ internal suspend fun RemoteUniBackendServiceEngine.fetchTransportBookingsForRout
     repeat(MAX_TRANSPORT_BOOKING_PAGES) {
         val page = parseTransportBookingPage(fetchTransportBookingsPayload(route.code, sessionCookie, offset))
         check(routeSelected || page.bookings.isNotEmpty()) {
-            "Transport route selection failed and an empty list cannot be trusted"
+            UniSdkErrorCode.TRANSPORT_ROUTE_SELECTION_FAILED.value
         }
         check(page.totalCount == null || page.totalCount >= offset + page.rowCount) {
-            "Transport booking count is inconsistent"
+            UniSdkErrorCode.TRANSPORT_BOOKING_COUNT_INCONSISTENT.value
         }
         page.bookings.forEach { booking ->
-            check(seenIds.add(booking.id)) { "Transport booking pages overlap" }
+            check(seenIds.add(booking.id)) { UniSdkErrorCode.TRANSPORT_BOOKING_PAGES_OVERLAP.value }
             bookings += if (booking.routeCode.isBlank()) booking.copy(routeCode = route.code) else booking
         }
         offset += page.rowCount
-        check(offset <= MAX_TRANSPORT_BOOKINGS) { "Transport booking list exceeds the safe page limit" }
+        check(offset <= MAX_TRANSPORT_BOOKINGS) { UniSdkErrorCode.TRANSPORT_BOOKING_PAGE_LIMIT_EXCEEDED.value }
         if (page.totalCount != null && offset == page.totalCount) return bookings
         if (page.totalCount == null && page.rowCount < TRANSPORT_BOOKING_PAGE_SIZE) return bookings
-        check(page.rowCount > 0) { "Transport booking pagination stopped before the final page" }
+        check(page.rowCount > 0) { UniSdkErrorCode.TRANSPORT_BOOKING_PAGINATION_INCOMPLETE.value }
     }
-    error("Transport booking list exceeded the safe page limit")
+    error(UniSdkErrorCode.TRANSPORT_BOOKING_PAGE_LIMIT_EXCEEDED.value)
 }
 
 internal data class TransportBookingPage(
@@ -168,27 +170,27 @@ internal data class TransportBookingPage(
 
 internal fun RemoteUniBackendServiceEngine.parseTransportBookingPage(payload: JsonElement): TransportBookingPage {
     val root = payload as? JsonObject
-    check(root?.firstBoolean("success", "ok") != false) { "Transport booking request was rejected" }
+    check(root?.firstBoolean("success", "ok") != false) { UniSdkErrorCode.TRANSPORT_BOOKING_REQUEST_REJECTED.value }
     val rows = when (payload) {
         is JsonArray -> payload
         is JsonObject -> when {
             payload["rows"] is JsonArray -> payload["rows"] as JsonArray
             payload["data"] is JsonArray -> payload["data"] as JsonArray
             payload.firstString("idpren", "idPren", "idprenotazione") != null -> JsonArray(listOf(payload))
-            else -> error("Transport booking response has no booking list")
+            else -> error(UniSdkErrorCode.TRANSPORT_BOOKING_LIST_MISSING.value)
         }
-        else -> error("Transport booking response is not a list")
+        else -> error(UniSdkErrorCode.TRANSPORT_BOOKING_RESPONSE_INVALID.value)
     }
     val objects = rows.map { row ->
-        row as? JsonObject ?: error("Transport booking list contains an invalid row")
+        row as? JsonObject ?: error(UniSdkErrorCode.TRANSPORT_BOOKING_ROW_INVALID.value)
     }
     check(objects.all { it.firstString("idpren", "idPren", "idprenotazione")?.isNotBlank() == true }) {
-        "Transport booking list contains an incomplete row"
+        UniSdkErrorCode.TRANSPORT_BOOKING_ROW_INCOMPLETE.value
     }
     val parsed = parseTransportBookings(JsonArray(objects))
-    check(parsed.size == objects.size) { "Transport booking list lost one or more rows" }
+    check(parsed.size == objects.size) { UniSdkErrorCode.TRANSPORT_BOOKING_ROWS_MISSING.value }
     val total = root?.firstInt("total", "recordsTotal", "totalCount")
-    check(total == null || total >= 0) { "Transport booking count is invalid" }
+    check(total == null || total >= 0) { UniSdkErrorCode.TRANSPORT_BOOKING_COUNT_INVALID.value }
     return TransportBookingPage(parsed, objects.size, total)
 }
 
@@ -248,12 +250,12 @@ internal suspend fun RemoteUniBackendServiceEngine.deleteTransportBookingByCateg
 ): TransportActionResult {
     val normalizedCookie =
         sessionHandle.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException(
+            ?: throw UniSdkArgumentException(
                 localizedTransportData(Res.string.backend_transport_session_not_available)
             )
     val normalizedBookingId =
         bookingId.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException(
+            ?: throw UniSdkArgumentException(
                 localizedTransportData(Res.string.backend_transport_booking_id_invalid)
             )
 
@@ -269,7 +271,7 @@ internal suspend fun RemoteUniBackendServiceEngine.deleteTransportBookingByCateg
             )
         }
             .getOrElse {
-                throw IllegalStateException(
+                throw UniSdkException(
                     localizedTransportData(
                         Res.string.backend_transport_booking_delete_network_error,
                         it.message ?: "",
@@ -291,7 +293,7 @@ internal suspend fun RemoteUniBackendServiceEngine.deleteTransportBookingByCateg
         transportDeleteUrlByBookingId.remove(normalizedBookingId)
         return TransportActionResult.Completed
     } else {
-        throw IllegalStateException(
+        throw UniSdkException(
             result.exceptionOrNull()?.message
                 ?: localizedTransportData(Res.string.backend_transport_booking_delete_failed)
         )

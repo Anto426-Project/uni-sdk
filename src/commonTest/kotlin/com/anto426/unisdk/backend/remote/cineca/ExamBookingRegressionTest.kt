@@ -79,7 +79,7 @@ class ExamBookingRegressionTest {
     }
 
     @Test
-    fun universityNotYetBookableErrorIsPreservedWithoutRetryingTheMutation() = runTest {
+    fun universityNotYetBookableErrorReturnsCodeWithoutRetryingTheMutation() = runTest {
         var requests = 0
         val client = HttpClient(MockEngine { request ->
             requests++
@@ -96,7 +96,7 @@ class ExamBookingRegressionTest {
                 backend.bookExamRoundByCategory(BackendUser(id = "fixture", displayName = "Fixture", degreeName = "Course",
                     isGuest = false, token = "fixture-token", password = "fixture-password", matId = "123"), round())
             }
-            assertEquals("appello ancora non prenotabile", error.message)
+            assertEquals(com.anto426.unisdk.errors.UniSdkErrorCode.EXAM_BOOKING_UNAVAILABLE.value, error.message)
             assertEquals(1, requests)
         } finally { client.close() }
     }

@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.remote.profile.*
 import com.anto426.unisdk.backend.remote.auth.*
 import com.anto426.unisdk.backend.remote.common.*
@@ -19,7 +21,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loginByCategory(
 ): LoginOutcome {
     val normalizedUsername = username.trim()
     if (normalizedUsername.isBlank() || password.isBlank()) {
-        throw IllegalArgumentException("Inserisci credenziali valide.")
+        throw UniSdkArgumentException(UniSdkErrorCode.AUTH_INVALID_CREDENTIALS.value)
     }
 
     return when (

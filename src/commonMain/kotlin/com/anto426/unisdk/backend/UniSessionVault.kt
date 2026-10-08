@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.model.BackendUser
 import com.anto426.unisdk.session.InvalidUniSessionException
 import com.anto426.unisdk.session.UniCredentials
@@ -15,8 +17,8 @@ internal class UniSessionVault {
         user: BackendUser,
         engine: RemoteUniBackendServiceEngine,
     ): UniSession {
-        check(user.password.isNullOrEmpty()) { "A Uni session cannot retain a password" }
-        check(user.username.isNullOrEmpty()) { "A Uni session cannot retain login credentials" }
+        check(user.password.isNullOrEmpty()) { UniSdkErrorCode.SESSION_CONTAINS_PASSWORD.value }
+        check(user.username.isNullOrEmpty()) { UniSdkErrorCode.SESSION_CONTAINS_CREDENTIALS.value }
         val capability = UniSession()
         lock.withLock {
             recordByCapability[capability] = UniSessionRecord(user = user, engine = engine)

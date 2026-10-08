@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend.remote.survey
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.backend.logging.AppLog
 import com.anto426.unisdk.backend.model.BackendUser
@@ -76,7 +78,7 @@ internal fun RemoteUniBackendServiceEngine.parseSurveyFirstPage(
             ?: fallbackQuestCompId
     val pages =
         extractSurveyPages(result).ifEmpty {
-            throw IllegalStateException(
+            throw UniSdkException(
                 backendString(Res.string.backend_survey_page_not_found)
             )
         }

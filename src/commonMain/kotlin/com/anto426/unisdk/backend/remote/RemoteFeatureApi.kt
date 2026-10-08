@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.remote.profile.*
 import com.anto426.unisdk.backend.remote.update.*
 import com.anto426.unisdk.backend.remote.common.*
@@ -16,13 +18,13 @@ internal suspend fun RemoteUniBackendServiceEngine.registerAttendanceByCategory(
     deviceAccuracyMeters: Double?,
 ): String {
     val token =
-        user.token ?: throw IllegalStateException(localized(Res.string.backend_token_missing))
+        user.token ?: throw UniSdkException(localized(Res.string.backend_token_missing))
     val password =
         user.password
-            ?: throw IllegalStateException(localized(Res.string.backend_password_missing))
+            ?: throw UniSdkException(localized(Res.string.backend_password_missing))
     val code =
         qrCode.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException(localized(Res.string.backend_attendance_qr_required))
+            ?: throw UniSdkArgumentException(localized(Res.string.backend_attendance_qr_required))
 
     val qrGeo = parseQrCoordinates(code)
     val locationValidation =
@@ -45,7 +47,7 @@ internal suspend fun RemoteUniBackendServiceEngine.registerAttendanceByCategory(
             )
 
     if (qrGeo != null && locationValidation.shouldBlock) {
-        throw IllegalArgumentException(
+        throw UniSdkArgumentException(
             localized(Res.string.backend_attendance_location_too_far)
         )
     }
@@ -87,7 +89,7 @@ internal suspend fun RemoteUniBackendServiceEngine.registerAttendanceByCategory(
     val response =
         runCatching { postJson(ApiConfig.registerAttendanceEndpoint, payload) }
             .getOrElse { error ->
-                throw IllegalStateException(
+                throw UniSdkException(
                     error.message
                         ?: localized(Res.string.backend_attendance_register_network_error)
                 )
@@ -106,7 +108,7 @@ internal suspend fun RemoteUniBackendServiceEngine.registerAttendanceByCategory(
                 "detail"
             )
                 ?: localized(Res.string.backend_attendance_register_failed)
-        throw IllegalStateException(message)
+        throw UniSdkException(UniSdkErrorCode.ATTENDANCE_REGISTER_FAILED)
     }
 
     return root?.firstString("messaggio", "message")?.takeIf { it.isNotBlank() }

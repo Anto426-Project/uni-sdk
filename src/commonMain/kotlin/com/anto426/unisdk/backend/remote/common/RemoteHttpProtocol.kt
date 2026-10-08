@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend.remote.common
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.backend.remote.professor.*
 import com.anto426.unisdk.backend.remote.legacy.*
@@ -125,10 +127,10 @@ internal suspend fun RemoteUniBackendServiceEngine.getSyncJson(
     params: JsonElement = JsonNull,
 ): JsonElement? {
     val token =
-        user.token ?: throw IllegalStateException("Token mancante nella sessione.")
+        user.token ?: throw UniSdkException(UniSdkErrorCode.TOKEN_MISSING.value)
     val password =
         user.password
-            ?: throw IllegalStateException("Password mancante nella sessione.")
+            ?: throw UniSdkException(UniSdkErrorCode.PASSWORD_MISSING.value)
     val deviceUid =
         currentDeviceAuthorizationUid()?.trim()?.takeIf { it.isNotBlank() }
             ?: "uuid"
@@ -142,10 +144,7 @@ internal suspend fun RemoteUniBackendServiceEngine.getSyncJson(
 
     val response = postJson(ApiConfig.syncServiceEndpoint, payload)
     if (response.statusCode !in 200..299) {
-        val message =
-            extractErrorMessage(response.payload)
-                ?: backendString(Res.string.backend_sync_error, response.statusCode)
-        throw IllegalStateException(message)
+        throw UniSdkException(UniSdkErrorCode.SYNC_ERROR, httpStatus = response.statusCode)
     }
     return response.payload
 }
@@ -159,10 +158,10 @@ internal suspend fun RemoteUniBackendServiceEngine.getCinecaJson(
     val username =
         user.cinecaUsername?.trim()?.takeIf { it.isNotBlank() }
             ?: user.username
-            ?: throw IllegalStateException("Username mancante nella sessione.")
+            ?: throw UniSdkException(UniSdkErrorCode.USERNAME_MISSING.value)
     val password =
         user.password
-            ?: throw IllegalStateException("Password mancante nella sessione.")
+            ?: throw UniSdkException(UniSdkErrorCode.PASSWORD_MISSING.value)
     val basic =
         "Basic ${Base64.encode("$username:$password".encodeToByteArray())}"
     val endpoint = expandEndpoint(endpointTemplate, pathParams)
@@ -179,10 +178,7 @@ internal suspend fun RemoteUniBackendServiceEngine.getCinecaJson(
 
     val (statusCode, payload) = requestCinecaJsonWithRetry(url = url, basic = basic)
     if (statusCode !in 200..299) {
-        val message =
-            extractErrorMessage(payload)
-                ?: backendString(Res.string.backend_update_cineca_error, statusCode)
-        throw IllegalStateException(message)
+        throw UniSdkException(UniSdkErrorCode.UPDATE_CINECA_ERROR, httpStatus = statusCode)
     }
     return payload
 }
@@ -220,22 +216,15 @@ private suspend fun RemoteUniBackendServiceEngine.requestCinecaJsonWithRetry(
         }
     }
 
-    throw IllegalStateException("Richiesta CINECA non riuscita.")
+    throw UniSdkException(UniSdkErrorCode.CINECA_REQUEST_FAILED.value)
 }
 
-private fun isTransientCinecaFailure(error: Throwable): Boolean {
-    if (error is HttpRequestTimeoutException) {
-        return true
-    }
-    val message = error.message?.trim()?.lowercase().orEmpty()
-    if (message.isBlank()) {
-        return false
-    }
-    return message.contains("timeout") ||
-            message.contains("temporarily unavailable") ||
-            message.contains("connection reset") ||
-            message.contains("failed to connect")
-}
+private fun isTransientCinecaFailure(error: Throwable): Boolean =
+    error is HttpRequestTimeoutException ||
+        error is io.ktor.client.network.sockets.ConnectTimeoutException ||
+        error is io.ktor.client.network.sockets.SocketTimeoutException ||
+        error is kotlinx.io.IOException
+
 
 internal suspend fun RemoteUniBackendServiceEngine.getSurveyProxyJson(
     user: BackendUser,
@@ -264,10 +253,7 @@ internal suspend fun RemoteUniBackendServiceEngine.getSurveyProxyJson(
     val body = response.bodyAsText()
     val payload = parseJson(body)
     if (response.status.value !in 200..299) {
-        val message =
-            extractErrorMessage(payload)
-                ?: backendString(Res.string.backend_update_survey_proxy_error, response.status.value)
-        throw IllegalStateException(message)
+        throw UniSdkException(UniSdkErrorCode.UPDATE_SURVEY_PROXY_ERROR, httpStatus = response.status.value)
     }
     return payload
 }
@@ -285,10 +271,10 @@ internal suspend fun RemoteUniBackendServiceEngine.putSurveyProxyJson(
 private fun RemoteUniBackendServiceEngine.buildSurveyProxyHeaders(user: BackendUser): Map<String, String> {
     val username =
         user.username?.trim()?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Username mancante nella sessione.")
+            ?: throw UniSdkException(UniSdkErrorCode.USERNAME_MISSING.value)
     val password =
         user.password?.trim()?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Password mancante nella sessione.")
+            ?: throw UniSdkException(UniSdkErrorCode.PASSWORD_MISSING.value)
     val basic =
         "Basic ${Base64.encode("$username:$password".encodeToByteArray())}"
     return mapOf(HttpHeaders.Authorization to basic)

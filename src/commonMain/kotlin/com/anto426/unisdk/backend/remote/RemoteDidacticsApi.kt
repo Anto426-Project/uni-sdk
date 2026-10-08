@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.remote.cineca.*
 import com.anto426.unisdk.backend.remote.migration.LegacyFeatureRoute
@@ -20,7 +22,7 @@ import kotlinx.serialization.json.JsonObject
 internal suspend fun RemoteUniBackendServiceEngine.loadCareerByCategory(user: BackendUser): CareerData {
     val matId =
         user.matId
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_mat_id_missing)
             )
     val averagesJson =
@@ -142,7 +144,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadExamRoundsByCategory(
 ): List<ExamRoundData> {
     val matId =
         user.matId
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_mat_id_missing)
             )
     val availableJson =
@@ -423,12 +425,12 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCourseSyllabusByCategory(
 ): CourseSyllabusData {
     val matId =
         user.matId
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_mat_id_missing)
             )
     val normalizedAdsceId =
         adsceId.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException(
+            ?: throw UniSdkArgumentException(
                 localized(Res.string.backend_exam_booking_course_id_missing)
             )
 
@@ -445,7 +447,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadCourseSyllabusByCategory(
 
     val item =
         extractObjects(payload).firstOrNull()
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_course_syllabus_not_available)
             )
 
@@ -561,13 +563,13 @@ internal suspend fun RemoteUniBackendServiceEngine.bookExamRoundByCategory(
     round: ExamRoundData,
 ): String {
     val token =
-        user.token ?: throw IllegalStateException(localized(Res.string.backend_token_missing))
+        user.token ?: throw UniSdkException(localized(Res.string.backend_token_missing))
     val password =
         user.password
-            ?: throw IllegalStateException(localized(Res.string.backend_password_missing))
+            ?: throw UniSdkException(localized(Res.string.backend_password_missing))
     val matId =
         user.matId
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_mat_id_missing)
             )
     val resolvedRound =
@@ -580,19 +582,19 @@ internal suspend fun RemoteUniBackendServiceEngine.bookExamRoundByCategory(
     val adId =
         round.adId?.takeIf(String::isNotBlank)
             ?: resolvedRound?.adId?.takeIf(String::isNotBlank)
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_exam_booking_course_id_missing)
             )
     val appId =
         round.appId?.takeIf(String::isNotBlank)
             ?: resolvedRound?.appId?.takeIf(String::isNotBlank)
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_exam_booking_round_id_missing)
             )
     val cdsId =
         round.cdsId?.takeIf(String::isNotBlank)
             ?: resolvedRound?.cdsId?.takeIf(String::isNotBlank) ?: user.cdsId?.takeIf(String::isNotBlank)
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_exam_booking_cds_id_missing)
             )
 
@@ -607,7 +609,6 @@ internal suspend fun RemoteUniBackendServiceEngine.bookExamRoundByCategory(
             adsceId = round.adsceId?.takeIf(String::isNotBlank) ?: resolvedRound?.adsceId?.takeIf(String::isNotBlank) ?: adId,
         )
 
-    var bestError: String? = null
     for (payload in payloadCandidates) {
         val response = postJson(ApiConfig.examReservationEndpoint, payload)
         val message = extractBookingMessage(response.payload)
@@ -619,17 +620,14 @@ internal suspend fun RemoteUniBackendServiceEngine.bookExamRoundByCategory(
         }
 
         if (!message.isNullOrBlank()) {
-            bestError = message
             if (!isLikelyPayloadMismatch(message)) {
                 break
             }
-        } else if (response.statusCode !in 200..299) {
-            bestError = localized(Res.string.backend_exam_booking_error, response.statusCode)
         }
     }
 
-    throw IllegalStateException(
-        bestError ?: localized(Res.string.backend_exam_booking_unavailable)
+    throw UniSdkException(
+        localized(Res.string.backend_exam_booking_unavailable)
     )
 }
 
@@ -638,10 +636,10 @@ internal suspend fun RemoteUniBackendServiceEngine.cancelExamRoundByCategory(
     round: ExamRoundData,
 ): String {
     val token =
-        user.token ?: throw IllegalStateException(localized(Res.string.backend_token_missing))
+        user.token ?: throw UniSdkException(localized(Res.string.backend_token_missing))
     val matId =
         user.matId
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_mat_id_missing)
             )
     val resolvedParams = resolveCancellableExamRoundParams(user, round)
@@ -650,20 +648,20 @@ internal suspend fun RemoteUniBackendServiceEngine.cancelExamRoundByCategory(
         resolvedParams?.adId
             ?: round.adId
             ?: round.adsceId
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_exam_booking_course_id_missing)
             )
     val appId =
         resolvedParams?.appId
             ?: round.appId
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_exam_booking_round_id_missing)
             )
     val cdsId =
         resolvedParams?.cdsId
             ?: round.cdsId
             ?: user.cdsId
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_exam_booking_cds_id_missing)
             )
     val adsceId =
@@ -682,7 +680,6 @@ internal suspend fun RemoteUniBackendServiceEngine.cancelExamRoundByCategory(
             position = resolvedParams?.position,
         )
 
-    var bestError: String? = null
     for (payload in payloadCandidates) {
         val response = postJson(ApiConfig.deleteReservationEndpoint, payload)
         val message = extractExamResponseMessage(response)
@@ -694,17 +691,14 @@ internal suspend fun RemoteUniBackendServiceEngine.cancelExamRoundByCategory(
         }
 
         if (!message.isNullOrBlank()) {
-            bestError = message
             if (!isLikelyPayloadMismatch(message)) {
                 break
             }
-        } else if (response.statusCode !in 200..299) {
-            bestError = localized(Res.string.backend_exam_cancel_unavailable)
         }
     }
 
-    throw IllegalStateException(
-        bestError ?: localized(Res.string.backend_exam_cancel_unavailable)
+    throw UniSdkException(
+        localized(Res.string.backend_exam_cancel_unavailable)
     )
 }
 
@@ -719,7 +713,7 @@ private fun RemoteUniBackendServiceEngine.extractExamResponseMessage(
 internal suspend fun RemoteUniBackendServiceEngine.loadTaxesByCategory(user: BackendUser): TaxesData {
     val registryId =
         user.anaId
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_ana_id_missing)
             )
     val taxesJson =

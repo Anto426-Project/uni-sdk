@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.remote.profile.*
 import com.anto426.unisdk.backend.remote.auth.*
 import com.anto426.unisdk.backend.remote.common.*
@@ -225,7 +227,7 @@ internal suspend fun RemoteUniBackendServiceEngine.disconnectDeviceByCategory(
 ): String {
         val cleanedTargetToken =
                 targetToken.trim().takeIf { it.isNotBlank() }
-                        ?: throw IllegalArgumentException(
+                        ?: throw UniSdkArgumentException(
                                 localized(Res.string.backend_device_token_invalid)
                         )
 

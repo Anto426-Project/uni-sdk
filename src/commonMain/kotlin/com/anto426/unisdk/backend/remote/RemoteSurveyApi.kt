@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.remote.common.*
 import com.anto426.unisdk.backend.remote.cineca.*
 import com.anto426.unisdk.backend.remote.survey.*
@@ -19,10 +21,10 @@ internal suspend fun RemoteUniBackendServiceEngine.loadSurveyFirstPageByCategory
 ): SurveyFirstPageData {
     val normalizedCourseId =
         courseId.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException(localized(Res.string.backend_survey_course_id_invalid))
+            ?: throw UniSdkArgumentException(localized(Res.string.backend_survey_course_id_invalid))
     val studentId =
         user.stuId?.trim()?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException(localized(Res.string.backend_survey_student_id_missing))
+            ?: throw UniSdkException(localized(Res.string.backend_survey_student_id_missing))
 
     val payload =
         getSurveyProxyJson(
@@ -36,7 +38,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadSurveyFirstPageByCategory
                             tagList.trim().takeIf { it.isNotBlank() },
                 ),
         )
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_survey_empty_payload)
             )
 
@@ -68,10 +70,10 @@ internal suspend fun RemoteUniBackendServiceEngine.loadSurveyCompilationStatusBy
 ): Boolean {
     val normalizedAdCod =
         adCod.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException(localized(Res.string.backend_survey_adcod_invalid))
+            ?: throw UniSdkArgumentException(localized(Res.string.backend_survey_adcod_invalid))
     val matId =
         user.matId?.trim()?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException(localized(Res.string.backend_mat_id_missing))
+            ?: throw UniSdkException(localized(Res.string.backend_mat_id_missing))
 
     val payload =
         getSurveyProxyJson(
@@ -91,7 +93,7 @@ internal suspend fun RemoteUniBackendServiceEngine.loadSurveyQuestionsByCategory
 ): SurveyFirstPageData {
     val normalizedCourseId =
         courseId.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException(localized(Res.string.backend_survey_course_id_invalid))
+            ?: throw UniSdkArgumentException(localized(Res.string.backend_survey_course_id_invalid))
 
     val response =
         putSurveyProxyJson(
@@ -103,11 +105,11 @@ internal suspend fun RemoteUniBackendServiceEngine.loadSurveyQuestionsByCategory
 
     val payload =
         response.payload
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localized(Res.string.backend_survey_empty_payload)
             )
     if (response.statusCode !in 200..299) {
-        throw IllegalStateException(
+        throw UniSdkException(
             extractErrorMessage(payload)
                 ?: localized(Res.string.backend_survey_empty_payload)
         )
@@ -127,7 +129,7 @@ internal suspend fun RemoteUniBackendServiceEngine.saveSurveyByCategory(
 ): String {
     val normalizedCourseId =
         courseId.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException(localized(Res.string.backend_survey_course_id_invalid))
+            ?: throw UniSdkArgumentException(localized(Res.string.backend_survey_course_id_invalid))
 
     val response =
         putSurveyProxyJson(
@@ -143,13 +145,13 @@ internal suspend fun RemoteUniBackendServiceEngine.saveSurveyByCategory(
             ?: localized(Res.string.backend_survey_save_completed)
 
     if (response.statusCode !in 200..299) {
-        throw IllegalStateException(message)
+        throw UniSdkException(UniSdkErrorCode.SURVEY_REQUEST_FAILED)
     }
 
     val explicitSuccess =
         (response.payload as? JsonObject)?.firstBoolean("success", "ok", "esito")
     if (explicitSuccess == false) {
-        throw IllegalStateException(message)
+        throw UniSdkException(UniSdkErrorCode.SURVEY_REQUEST_FAILED)
     }
 
     return message

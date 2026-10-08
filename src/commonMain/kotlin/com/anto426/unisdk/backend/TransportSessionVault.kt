@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.transport.InvalidTransportSessionException
 import com.anto426.unisdk.transport.TransportSession
 import com.anto426.unisdk.session.UniSession
@@ -13,7 +15,7 @@ internal class TransportSessionVault {
 
     suspend fun register(connection: TransportConnection): TransportSession {
         require(connection.sessionHandle.isNotBlank()) {
-            "The transport backend returned an empty session"
+            UniSdkErrorCode.TRANSPORT_SESSION_EMPTY.value
         }
         val capability = TransportSession()
         lock.withLock {

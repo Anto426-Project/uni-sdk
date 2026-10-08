@@ -1,5 +1,7 @@
 package com.anto426.unisdk.backend
 
+import com.anto426.unisdk.errors.*
+
 import com.anto426.unisdk.backend.remote.transport.*
 import com.anto426.unisdk.backend.logging.AppLog
 import com.anto426.unisdk.backend.model.BackendUser
@@ -37,23 +39,23 @@ internal suspend fun RemoteUniBackendServiceEngine.bookTransportByCategory(
     val protocol = TransportBookingProtocol()
     val normalizedCookie =
         sessionHandle.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException(
+            ?: throw UniSdkArgumentException(
                 localizedTransportBooking(Res.string.backend_transport_session_not_available)
             )
     val normalizedSessionCookie = normalizedTransportSessionCookie(normalizedCookie)
     val normalizedRouteCode =
         routeCode.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException(
+            ?: throw UniSdkArgumentException(
                 localizedTransportBooking(Res.string.backend_transport_booking_route_code_invalid)
             )
     val normalizedDate =
         date.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException(
+            ?: throw UniSdkArgumentException(
                 localizedTransportBooking(Res.string.backend_transport_booking_date_invalid)
             )
     val normalizedDirection =
         direction.trim().takeIf { it == "1" || it == "2" || it == "3" }
-            ?: throw IllegalArgumentException(
+            ?: throw UniSdkArgumentException(
                 localizedTransportBooking(Res.string.backend_transport_booking_direction_invalid)
             )
     val dateVariants = buildTransportDateVariants(normalizedDate)
@@ -87,7 +89,7 @@ internal suspend fun RemoteUniBackendServiceEngine.bookTransportByCategory(
             ?: defaultRouteLabel
     val iid =
         routeContext?.internalRouteId?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localizedTransportBooking(
                     Res.string.backend_transport_booking_route_iid_unresolved,
                     normalizedRouteCode,
@@ -96,19 +98,19 @@ internal suspend fun RemoteUniBackendServiceEngine.bookTransportByCategory(
     val sid =
         context.sid?.takeIf { it.isNotBlank() }
             ?: discoverTransportSid(sessionCookie = normalizedCookie)
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localizedTransportBooking(Res.string.backend_transport_sid_not_available)
             )
     val matr =
         context.matricola?.takeIf { it.isNotBlank() }
             ?: discoverTransportMatricola(sessionCookie = normalizedCookie)
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localizedTransportBooking(Res.string.backend_transport_student_id_not_available)
             )
     val username =
         context.username?.takeIf { it.isNotBlank() }
             ?: discoverTransportUsername(sessionCookie = normalizedCookie)
-            ?: throw IllegalStateException(
+            ?: throw UniSdkException(
                 localizedTransportBooking(Res.string.backend_transport_username_not_available)
             )
 
@@ -314,9 +316,9 @@ internal suspend fun RemoteUniBackendServiceEngine.bookTransportByCategory(
     }
 
     val protocolError = operationResult.exceptionOrNull()
-    throw IllegalStateException(
+    throw UniSdkException(
         protocolError?.message
-            ?: "Prenotazione non verificata dal portale (stato ${protocol.state})."
+            ?: UniSdkErrorCode.TRANSPORT_BOOKING_UNVERIFIED.value
     )
 }
 
