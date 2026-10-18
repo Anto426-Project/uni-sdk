@@ -30,9 +30,10 @@ import io.ktor.client.plugins.cookies.HttpCookies
  * permissive trust manager here: old-device certificate support must be added through a
  * separately verified supplemental trust provider.
  */
-internal actual fun createDefaultBackendHttpClient(): HttpClient =
+internal actual fun createDefaultBackendHttpClient(followRedirects: Boolean): HttpClient =
     HttpClient(OkHttp) {
         expectSuccess = false
+        this.followRedirects = followRedirects
         install(HttpTimeout) {
             requestTimeoutMillis = 25_000
             connectTimeoutMillis = 15_000

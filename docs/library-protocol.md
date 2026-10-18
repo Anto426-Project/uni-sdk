@@ -2,6 +2,8 @@
 
 `com.anto426.unisdk.library.RemoteLibraryService` è un adattatore Kotlin Multiplatform per il portale SebinaYOU del Molise. Usa Ktor su Android, desktop e iOS; non ha dipendenze UI e non esegue il JavaScript ricevuto dal server.
 
+Il client predefinito usa la **stessa factory di piattaforma** `createDefaultBackendHttpClient` del backend, senza duplicare TLS, cookie e timeout. La factory mantiene il comportamento esistente per gli altri servizi; il modulo biblioteca richiede soltanto `followRedirects = false` per validare i redirect CAS prima di seguirli. L'origine è definita nel catalogo comune `ApiConfig.libraryBase`.
+
 **Stato: sperimentale.** Il protocollo anonimo è verificato su risposte reali del 18 ottobre 2026. Login, calendari personali e scritture sono implementati dal contratto del client ufficiale e verificati con un server simulato; non sono stati collaudati con un account reale. Una modifica ai form o al protocollo Sebina può richiedere un aggiornamento dell'adattatore.
 
 ## Operazioni distinte
@@ -63,6 +65,8 @@ Le risposte HTML arbitrarie di `d101` non forniscono ancora un esito strutturato
 ## Sessioni, concorrenza e ritentativi
 
 Ogni sessione possiede un client HTTP e cookie isolati. `LibrarySession` è una capacità opaca, legata all'istanza che l'ha creata e non esportabile; `closeSession()` chiude localmente il client. Non invia logout ad altre sessioni CAS del browser. `close()` invalida tutte le sessioni dell'istanza e rilascia i client. L'SDK non persiste credenziali, cookie o cronologia e non invia log del portale.
+
+`RemoteLibraryService` ha un ciclo di vita indipendente da `RemoteUniBackendService`: l'app deve chiudere entrambi al logout. La chiusura della sola sessione Esse3 non chiude automaticamente la sessione biblioteca. La separazione evita di inoltrare token, attestazioni e credenziali del backend universitario a un'origine diversa.
 
 Le operazioni su una sessione sono serializzate. Un nuovo calendario sostituisce quello precedente per quella sessione. Un draft di richiesta e un calendario sono utilizzabili per un solo invio; sono consumati anche se il server risponde con un rifiuto, la rete va in timeout o il chiamante cancella l'operazione durante l'invio. Rileggere lo stato prima di un nuovo tentativo: il portale non espone un identificatore di idempotenza verificato.
 

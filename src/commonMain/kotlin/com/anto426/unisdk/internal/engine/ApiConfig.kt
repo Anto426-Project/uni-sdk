@@ -18,6 +18,9 @@ import com.anto426.unisdk.internal.transport.*
 import com.anto426.unisdk.internal.update.*
 
 internal object ApiConfig {
+    // Library / Sebina CAS origin. Credentials and cookies stay within this HTTPS origin.
+    const val libraryBase = "https://opac.regione.molise.it"
+
     // App Base URLs
     const val appBase = "https://app.unimol.it/3_0/api"
     const val imagesBaseUrl = "https://app.unimol.it/3_0/img/"

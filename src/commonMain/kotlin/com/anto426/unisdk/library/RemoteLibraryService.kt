@@ -1,5 +1,6 @@
 package com.anto426.unisdk.library
 
+import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.errors.*
 import com.anto426.unisdk.internal.library.*
 import com.anto426.unisdk.session.UniCredentials
@@ -64,7 +65,7 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
     }
 
     private suspend fun Connection.login(landing: String, credentials: UniCredentials) {
-        val dialog = rpc("W", "d350").dto()
+        val dialog = rpc("W", "d350").dto(allowLoginForm = true)
         val html = LibraryHtml(dialog.string("html"))
         val form = html.elements.singleOrNull { it.tag == "form" && it.attr("action").orEmpty().contains("/cas/login") }
             ?: throw UniSdkException(UniSdkErrorCode.LIBRARY_LOGIN_UNVERIFIED)
@@ -253,7 +254,7 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
             libraryDwrBody(service, method, args, batchId, scriptId), ContentType.Text.Plain, context.toString())
         val result = LibraryDwrReader(reply).response(batchId.toString())
         // Scalar and array RPCs can also return a login DTO when the session expires.
-        if (result is JsonObject) result.dto()
+        if (result is JsonObject) result.dto(allowLoginForm = service == "W" && method == "d350")
         return result
     }
 
@@ -306,10 +307,11 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
 
     private fun trustedUrl(value: String): String {
         val url = Url(value)
-        if (url.protocol != URLProtocol.HTTPS || url.host != "opac.regione.molise.it" || url.port != 443 || !url.user.isNullOrEmpty() || !url.password.isNullOrEmpty())
+        val origin = Url(ApiConfig.libraryBase)
+        if (url.protocol != URLProtocol.HTTPS || url.host != origin.host || url.port != origin.port || !url.user.isNullOrEmpty() || !url.password.isNullOrEmpty())
             throw UniSdkException(UniSdkErrorCode.LIBRARY_REQUEST_FAILED)
         return url.toString()
     }
 
-    private companion object { const val ORIGIN = "https://opac.regione.molise.it" }
+    private companion object { const val ORIGIN = ApiConfig.libraryBase }
 }

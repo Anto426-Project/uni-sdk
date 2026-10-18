@@ -237,10 +237,10 @@ internal fun libraryDwrBody(service: String, method: String, args: List<JsonElem
 
 internal fun JsonElement.textOrNull(): String? = (this as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content
 internal fun JsonObject.string(key: String): String = this[key]?.textOrNull() ?: invalidLibraryResponse()
-internal fun JsonElement.dto(): JsonObject {
+internal fun JsonElement.dto(allowLoginForm: Boolean = false): JsonObject {
     val dto = this as? JsonObject ?: invalidLibraryResponse()
     val json = dto["json"]?.textOrNull()?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
-    if (dto["secureCheck"] == JsonPrimitive(false) || json?.get("action") == JsonPrimitive("loginAction"))
+    if (dto["secureCheck"] == JsonPrimitive(false) || (!allowLoginForm && json?.get("action") == JsonPrimitive("loginAction")))
         throw UniSdkException(UniSdkErrorCode.LIBRARY_SESSION_EXPIRED)
     if (dto["error"]?.let { it != JsonNull && it != JsonPrimitive("") } == true ||
         dto["exception"]?.let { it != JsonNull && it != JsonPrimitive("null") && it != JsonPrimitive("") } == true)

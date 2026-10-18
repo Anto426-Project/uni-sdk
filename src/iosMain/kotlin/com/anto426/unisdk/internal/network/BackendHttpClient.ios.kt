@@ -23,9 +23,10 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.client.plugins.cookies.HttpCookies
 
-internal actual fun createDefaultBackendHttpClient(): HttpClient =
+internal actual fun createDefaultBackendHttpClient(followRedirects: Boolean): HttpClient =
     HttpClient(Darwin) {
         expectSuccess = false
+        this.followRedirects = followRedirects
         install(HttpTimeout) {
             requestTimeoutMillis = 25_000
             connectTimeoutMillis = 15_000

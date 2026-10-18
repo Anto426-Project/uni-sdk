@@ -19,4 +19,5 @@ import com.anto426.unisdk.internal.update.*
 
 import io.ktor.client.HttpClient
 
-internal expect fun createDefaultBackendHttpClient(): HttpClient
+/** Common platform TLS, timeout and cookie policy; protocols can validate redirects themselves. */
+internal expect fun createDefaultBackendHttpClient(followRedirects: Boolean = true): HttpClient

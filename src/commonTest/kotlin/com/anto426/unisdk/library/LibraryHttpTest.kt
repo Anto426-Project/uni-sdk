@@ -36,7 +36,11 @@ class LibraryHttpTest {
     private fun batch(body: String): String = body.lineSequence().first { it.startsWith("batchId=") }.substringAfter('=')
     private fun callback(body: String, payload: JsonElement): String =
         "throw 'allowScriptTagRemoting is false.';\ndwr.engine._remoteHandleCallback('${batch(body)}','0',$payload);"
-    private fun dto(html: String): JsonObject = buildJsonObject { put("html", html); put("exception", "null") }
+    private fun dto(html: String): JsonObject = buildJsonObject {
+        put("html", html)
+        put("exception", "null")
+        if (html.contains("/cas/login")) put("json", """{"action":"loginAction"}""")
+    }
 
     @Test fun guestCanSearchButCannotCreateBookingsOrReuseAClosedSession() = runTest {
         var writes = 0
@@ -151,6 +155,53 @@ class LibraryHttpTest {
         }
         assertFailsWith<UniSdkException> { service.openGuestSession() }
         assertEquals(listOf("opac.regione.molise.it"), requested)
+        service.close()
+    }
+
+    @Test fun httpsDowngradesAndDifferentPortsAreRejectedBeforeFollowingRedirects() = runTest {
+        listOf("http://opac.regione.molise.it/SebinaOpac/.do", "https://opac.regione.molise.it:8443/SebinaOpac/.do").forEach { location ->
+            var requests = 0
+            val service = RemoteLibraryService {
+                client(MockEngine {
+                    requests++
+                    respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location))
+                })
+            }
+            assertEquals(UniSdkErrorCode.LIBRARY_REQUEST_FAILED, assertFailsWith<UniSdkException> { service.openGuestSession() }.errorCode)
+            assertEquals(1, requests)
+            service.close()
+        }
+    }
+
+    @Test fun casNeverReplaysAPasswordPostOnA307Redirect() = runTest {
+        var passwordPosts = 0
+        var unexpectedRequests = 0
+        val service = RemoteLibraryService {
+            client(MockEngine { request ->
+                val body = (request.body as? TextContent)?.text.orEmpty()
+                when {
+                    request.url.encodedPath.endsWith(".do") -> respond(home)
+                    request.url.encodedPath.endsWith("W.d350.dwr") -> respond(callback(body, dto(dialog)))
+                    request.url.encodedPath == "/cas/login" && request.method == HttpMethod.Get -> respond("var _flowExecutionId='lt';var _execution='exec';")
+                    request.url.encodedPath == "/cas/login" -> {
+                        passwordPosts++
+                        respond("", HttpStatusCode.TemporaryRedirect, headersOf(HttpHeaders.Location, "/unexpected-password-target"))
+                    }
+                    else -> { unexpectedRequests++; error("Credentials must not be replayed") }
+                }
+            })
+        }
+        assertEquals(UniSdkErrorCode.LIBRARY_REQUEST_FAILED, assertFailsWith<UniSdkException> {
+            service.openSession(UniCredentials("student", "password"))
+        }.errorCode)
+        assertEquals(1, passwordPosts)
+        assertEquals(0, unexpectedRequests)
+        service.close()
+    }
+
+    @Test fun oversizedResponsesAreRejectedBeforeBeingDecodedAsPortalData() = runTest {
+        val service = RemoteLibraryService { client(MockEngine { respond("x".repeat(2 * 1024 * 1024 + 1)) }) }
+        assertEquals(UniSdkErrorCode.LIBRARY_RESPONSE_INVALID, assertFailsWith<UniSdkException> { service.openGuestSession() }.errorCode)
         service.close()
     }
 

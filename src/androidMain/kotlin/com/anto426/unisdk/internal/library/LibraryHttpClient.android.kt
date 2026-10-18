@@ -1,6 +1,6 @@
 package com.anto426.unisdk.internal.library
 
+import com.anto426.unisdk.internal.network.createDefaultBackendHttpClient
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
 
-internal actual fun createLibraryHttpClient(): HttpClient = HttpClient(OkHttp) { configureLibraryHttpClient() }
+internal actual fun createLibraryHttpClient(): HttpClient = createDefaultBackendHttpClient(followRedirects = false)
