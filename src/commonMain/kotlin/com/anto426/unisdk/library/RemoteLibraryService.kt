@@ -5,6 +5,7 @@ import com.anto426.unisdk.errors.*
 import com.anto426.unisdk.internal.library.*
 import com.anto426.unisdk.session.UniCredentials
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.*
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.*
@@ -85,7 +86,7 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
         trustedUrl(fields["error-service"] ?: invalidLibraryResponse())
         fields["username"] = credentials.username
         fields["password"] = credentials.password
-        request(action, fields.entries.joinToString("&") { (key, value) -> "${key.encodeURLParameter()}=${value.encodeURLParameter()}" }, ContentType.Application.FormUrlEncoded)
+        request(action, fields.entries.joinToString("&") { (key, value) -> "${key.encodeURLParameter()}=${value.encodeURLParameter()}" }, ContentType.Application.FormUrlEncoded, loginTimeout = true)
         val fresh = request("$ORIGIN/SebinaOpac/.do?sysb=universita")
         context = extractContext(fresh)
         if (!Regex("SYPARAM\\.guest\\s*=\\s*false\\s*;").containsMatchIn(fresh))
@@ -261,7 +262,7 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
         return result
     }
 
-    private suspend fun Connection.request(url: String, body: String? = null, type: ContentType = ContentType.Text.Plain, jglo: String? = null): String {
+    private suspend fun Connection.request(url: String, body: String? = null, type: ContentType = ContentType.Text.Plain, jglo: String? = null, loginTimeout: Boolean = false): String {
         var next = trustedUrl(url)
         var post = body != null
         repeat(9) {
@@ -271,6 +272,10 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
                 header(HttpHeaders.Origin, ORIGIN)
                 header(HttpHeaders.Referrer, "$ORIGIN/SebinaOpac/.do?sysb=universita")
                 if (jglo != null) header("jglo", jglo)
+                if (post && loginTimeout) timeout {
+                    requestTimeoutMillis = ApiConfig.libraryLoginTimeoutMillis
+                    socketTimeoutMillis = ApiConfig.libraryLoginTimeoutMillis
+                }
                 if (post) { contentType(type); setBody(body!!) }
             }.execute { response ->
               trustedUrl(response.call.request.url.toString())

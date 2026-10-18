@@ -121,6 +121,19 @@ class LibraryProtocolTest {
         )) assertFailsWith<UniSdkException> { libraryBookingFormParameters(dto(html)) }
     }
 
+    @Test fun resourceTypesReadLabeledRadioInputsAndLiteralIdentityFromClickHandlers() {
+        val dto = buildJsonObject { put("html", "<div class='prenotazioni'><p class='message empty'>Nessuna prenotazione</p></div>") }
+        val form = buildJsonObject { put("html", """<div class="prenotazioni-aggiungi"><form>
+            <label><input type="radio" name="tpRisorsa" value="study" onclick="Dashboard.prenotazioni.risorse(this,123)">Sale studio</label>
+            <input type="radio" name="tpRisorsa" value="pickup" id="pickup" onclick="Dashboard.prenotazioni.risorse(this,123)"><label for="pickup">Ritiro documenti</label>
+            <label><input disabled type="radio" name="tpRisorsa" value="disabled">Non disponibile</label>
+            </form></div>""") }
+        val context = libraryBookingContext(dto, LibrarySession(), form)
+        assertEquals("123", context.userId)
+        assertEquals(listOf(LibraryOption("study", "Sale studio"), LibraryOption("pickup", "Ritiro documenti")), context.types)
+        assertNull(libraryBookingFormParameters(form))
+    }
+
     @Test fun htmlAttributesKeepQuotedDelimitersAndDecodeEntityValues() {
         val html = LibraryHtml("""<input value="a &amp; b > c" name="service"><script>doNotRun()</script><p>Città &#x1F4DA;</p>""")
         assertEquals("a & b > c", html.field("service")?.attr("value"))

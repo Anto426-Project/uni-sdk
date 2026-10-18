@@ -20,6 +20,8 @@ import com.anto426.unisdk.internal.update.*
 internal object ApiConfig {
     // Library / Sebina CAS origin. Credentials and cookies stay within this HTTPS origin.
     const val libraryBase = "https://opac.regione.molise.it"
+    // The library CAS backend can take over a minute to validate university credentials.
+    const val libraryLoginTimeoutMillis = 90_000L
 
     // App Base URLs
     const val appBase = "https://app.unimol.it/3_0/api"

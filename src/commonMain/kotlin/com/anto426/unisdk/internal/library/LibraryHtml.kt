@@ -150,6 +150,7 @@ internal fun jsonLibraryOptions(value: JsonElement): List<LibraryOption> = (valu
 private fun reservationRows(html: LibraryHtml, handlerPrefix: String): List<LibraryHtml.Element> {
     // Personal table pagination is not reconstructed yet: never return an incomplete snapshot.
     if (html.elements.any { node -> node.tag == "a" &&
+        generateSequence(node.parent) { it.parent }.none { it.hasClass("aggiungi") } &&
         (node.attr("onclick").orEmpty().contains("Dashboard.panel(") ||
             node.attr("onclick").orEmpty().contains("Dashboard.open(") ||
             node.attr("onclick").orEmpty().contains("Dashboard.refresh(")) &&
@@ -188,6 +189,19 @@ internal fun libraryMovements(dto: JsonObject, session: LibrarySession): List<Li
 private fun bookingType(html: LibraryHtml): LibraryHtml.Element? = html.field("tpRisorsa")
     ?: html.elements.firstOrNull { it.tag == "select" && it.attr("onchange").orEmpty().contains("Dashboard.prenotazioni.risorse(") }
 
+private fun bookingTypes(html: LibraryHtml, type: LibraryHtml.Element): List<LibraryOption> {
+    if (type.tag == "select") return options(type)
+    if (type.tag != "input" || type.attr("type") != "radio") invalidLibraryResponse()
+    return html.elements.filter { it.tag == "input" && it.attr("type") == "radio" &&
+        it.attr("name") == type.attr("name") && !it.attrs.containsKey("disabled") }.map { radio ->
+        val value = radio.attr("value")?.takeIf { it.isNotBlank() } ?: invalidLibraryResponse()
+        val label = radio.nearest("label") ?: radio.attr("id")?.let { id ->
+            html.elements.firstOrNull { it.tag == "label" && it.attr("for") == id }
+        } ?: invalidLibraryResponse()
+        LibraryOption(value, label.text().takeIf { it.isNotBlank() } ?: invalidLibraryResponse())
+    }
+}
+
 /** Follow only the data arguments of the server's add-booking link; never execute its handler. */
 internal fun libraryBookingFormParameters(dto: JsonObject): JsonObject? {
     val html = requireLibraryHtml(dto)
@@ -210,7 +224,7 @@ internal fun libraryBookingContext(dto: JsonObject, session: LibrarySession, for
         ?: throw UniSdkException(UniSdkErrorCode.LIBRARY_SERVICE_UNAVAILABLE)
     // The first argument is a DOM expression (this), not a data literal. Read the second argument only.
     val user = html.field("idUtente")?.attr("value")?.takeIf { it.isNotBlank() }
-        ?: Regex("Dashboard\\.prenotazioni\\.risorse\\(\\s*this\\s*,\\s*([^)]*)\\)").find(type.attr("onchange").orEmpty())
+        ?: Regex("Dashboard\\.prenotazioni\\.risorse\\(\\s*this\\s*,\\s*([^)]*)\\)").find((type.attr("onchange") ?: type.attr("onclick")).orEmpty())
             ?.groupValues?.get(1)?.let { LibraryDwrReader(it).literal().textOrNull() }
         ?: invalidLibraryResponse()
     val rows = reservationRows(requireLibraryHtml(dto), "Dashboard.prenotazioni.")
@@ -220,7 +234,7 @@ internal fun libraryBookingContext(dto: JsonObject, session: LibrarySession, for
             ?: row.all().firstNotNullOfOrNull { inlineArguments(it, "Dashboard.prenotazioni.modificaNota", 2)?.first()?.textOrNull() }
         LibraryResourceBooking(id, row.text(), cancel != null, session)
     }
-    return LibraryBookingContext(options(type), bookings, session, user)
+    return LibraryBookingContext(bookingTypes(html, type), bookings, session, user)
 }
 
 internal fun libraryCalendar(source: String, session: LibrarySession, user: String, resource: String): LibraryCalendar {

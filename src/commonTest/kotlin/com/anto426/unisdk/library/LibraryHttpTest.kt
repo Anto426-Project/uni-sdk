@@ -7,6 +7,8 @@ import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutCapability
 import io.ktor.http.*
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.CancellationException
@@ -31,6 +33,11 @@ class LibraryHttpTest {
 
     private fun client(engine: MockEngine) = HttpClient(engine) {
         followRedirects = false
+        install(HttpTimeout) {
+            requestTimeoutMillis = 25_000
+            socketTimeoutMillis = 25_000
+            connectTimeoutMillis = 15_000
+        }
         install(HttpCookies) { storage = AcceptAllCookiesStorage() }
     }
     private fun batch(body: String): String = body.lineSequence().first { it.startsWith("batchId=") }.substringAfter('=')
@@ -71,7 +78,7 @@ class LibraryHttpTest {
         val methods = mutableListOf<String>()
         var logged = false
         var bookingFormReads = 0
-        val bookingList = """<section class="section-pre"><li class="aggiungi"><a onclick="Dashboard.open('pre',{mode:'new'})">Nuova</a></li>
+        val bookingList = """<section class="section-pre"><li class="aggiungi"><a onclick="Dashboard.open('pre',{page:'new'})">Nuova</a></li>
             <div class="prenotazioni"><table><tr><th>Risorsa</th></tr><tr><td>Sala Pesche</td>
             <td><a onclick="Dashboard.prenotazioni.cancella('reservation-1')">Annulla</a></td></tr></table></div></section>"""
         val service = RemoteLibraryService {
@@ -79,6 +86,11 @@ class LibraryHttpTest {
                 val body = (request.body as? TextContent)?.text.orEmpty()
                 val path = request.url.encodedPath
                 methods += path
+                val timeout = request.getCapabilityOrNull(HttpTimeoutCapability)!!
+                val expectedTimeout = if (path == "/cas/login" && request.method == HttpMethod.Post) 90_000L else 25_000L
+                assertEquals(expectedTimeout, timeout.requestTimeoutMillis)
+                assertEquals(expectedTimeout, timeout.socketTimeoutMillis)
+                assertEquals(15_000L, timeout.connectTimeoutMillis)
                 when {
                     path.endsWith(".do") -> respond(home + "<script>SYPARAM.guest = ${!logged};</script>")
                     path == "/cas/login" && request.method == HttpMethod.Get -> respond("var _flowExecutionId=\"fresh-lt\";var _execution=\"fresh-exec\";")
@@ -103,8 +115,8 @@ class LibraryHttpTest {
                             !body.contains("string:pre") -> "<div id='dashboard'>Connected</div>"
                             body.contains("=string:new") -> {
                                 bookingFormReads++
-                                """<select name="tpRisorsa" onchange="Dashboard.prenotazioni.risorse(this,'user-1')">
-                                    <option value="study">Sala studio</option><option value="pickup">Ritiro libri</option></select>"""
+                                """<form><label><input type="radio" name="tpRisorsa" value="study" onclick="Dashboard.prenotazioni.risorse(this,'user-1')">Sala studio</label>
+                                    <label><input type="radio" name="tpRisorsa" value="pickup" onclick="Dashboard.prenotazioni.risorse(this,'user-1')">Ritiro libri</label></form>"""
                             }
                             else -> bookingList
                         }
