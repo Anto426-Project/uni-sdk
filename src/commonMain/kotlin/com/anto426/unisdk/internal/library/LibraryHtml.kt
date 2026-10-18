@@ -149,12 +149,15 @@ internal fun jsonLibraryOptions(value: JsonElement): List<LibraryOption> = (valu
 
 private fun reservationRows(html: LibraryHtml, handlerPrefix: String): List<LibraryHtml.Element> {
     // Personal table pagination is not reconstructed yet: never return an incomplete snapshot.
-    if (html.elements.any { node -> node.tag == "a" &&
-        generateSequence(node.parent) { it.parent }.none { it.hasClass("aggiungi") } &&
-        (node.attr("onclick").orEmpty().contains("Dashboard.panel(") ||
-            node.attr("onclick").orEmpty().contains("Dashboard.open(") ||
-            node.attr("onclick").orEmpty().contains("Dashboard.refresh(")) &&
-        Regex("page|,\\s*[2-9][0-9]*", RegexOption.IGNORE_CASE).containsMatchIn(node.attr("onclick").orEmpty()) })
+    if (html.elements.any { node ->
+        if (node.tag != "a" || !Regex("page|,\\s*[2-9][0-9]*", RegexOption.IGNORE_CASE)
+                .containsMatchIn(node.attr("onclick").orEmpty())) return@any false
+        val args = listOf("Dashboard.panel", "Dashboard.open", "Dashboard.refresh")
+            .firstNotNullOfOrNull { inlineArguments(node, it, 2) } ?: return@any false
+        val page = (args[1] as? JsonObject)?.get("page") ?: args[1]
+        // Named views such as page:'aggiungi' or page:'storico' are navigation, not pagination.
+        (page.textOrNull()?.toIntOrNull() ?: 0) > 1
+    })
         throw UniSdkException(UniSdkErrorCode.LIBRARY_RESPONSE_INVALID)
     val tables = html.elements.filter { it.tag == "table" &&
         (it.all().any { n -> n.attr("onclick").orEmpty().contains(handlerPrefix) } ||

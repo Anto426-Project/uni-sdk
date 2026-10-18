@@ -134,6 +134,18 @@ class LibraryProtocolTest {
         assertNull(libraryBookingFormParameters(form))
     }
 
+    @Test fun namedDashboardPagesDoNotMasqueradeAsRecordPagination() {
+        val session = LibrarySession()
+        fun dto(page: String) = buildJsonObject { put("html", """<aside><a onclick="Dashboard.open('sit',{page:$page})">Vista</a></aside>
+            <div class="situazione"><p class="message empty">Nessun prestito presente</p></div>""") }
+        for (page in listOf("'storico'", "'statistiche'", "'aggiungi'", "1")) {
+            assertTrue(libraryMovements(dto(page), session).isEmpty())
+        }
+        for (page in listOf("2", "'12'", "getPage()")) {
+            assertFailsWith<UniSdkException> { libraryMovements(dto(page), session) }
+        }
+    }
+
     @Test fun htmlAttributesKeepQuotedDelimitersAndDecodeEntityValues() {
         val html = LibraryHtml("""<input value="a &amp; b > c" name="service"><script>doNotRun()</script><p>Città &#x1F4DA;</p>""")
         assertEquals("a & b > c", html.field("service")?.attr("value"))
