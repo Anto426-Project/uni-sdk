@@ -15,7 +15,7 @@ data class TransportBooking(
 )
 
 @Serializable
-data class TransportRouteData(
+data class TransportRoute(
     val code: String,
     val label: String,
 )
@@ -24,7 +24,7 @@ data class TransportRouteData(
 data class TransportData(
     val routeLabel: String,
     val routeCode: String = "",
-    val availableRoutes: List<TransportRouteData> = emptyList(),
+    val availableRoutes: List<TransportRoute> = emptyList(),
     val bookings: List<TransportBooking>,
     val totalCount: Int,
 )

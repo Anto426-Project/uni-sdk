@@ -1,0 +1,218 @@
+package com.anto426.unisdk.internal.library
+
+import com.anto426.unisdk.errors.*
+import com.anto426.unisdk.library.*
+import kotlinx.serialization.json.*
+
+/** Small commonMain HTML reader for forms, tables and server-generated handlers. No script execution. */
+internal class LibraryHtml(source: String) {
+    class Element(val tag: String, val attrs: Map<String, String>, val parent: Element?) {
+        val children = mutableListOf<Element>()
+        private val content = mutableListOf<Any>()
+        fun add(child: Element) { children += child; content += child }
+        fun add(text: String) { content += text }
+        fun text(): String = content.joinToString(" ") { if (it is Element) it.text() else it.toString() }
+            .replace(Regex("\\s+"), " ").trim()
+        fun all(): List<Element> = buildList { children.forEach { add(it); addAll(it.all()) } }
+        fun attr(name: String): String? = attrs[name]
+        fun hasClass(name: String) = attrs["class"].orEmpty().split(Regex("\\s+")).contains(name)
+        fun nearest(vararg tags: String): Element? = if (tag in tags) this else parent?.nearest(*tags)
+    }
+    val root = Element("root", emptyMap(), null)
+    val elements: List<Element> get() = root.all()
+    fun id(id: String): Element? = elements.firstOrNull { it.attr("id") == id }
+    fun field(name: String): Element? = elements.firstOrNull { it.attr("name") == name || it.attr("id") == name }
+
+    init {
+        if (source.length > 2 * 1024 * 1024) invalidLibraryResponse()
+        val stack = mutableListOf(root)
+        val voidTags = setOf("input", "br", "hr", "img", "meta", "link", "area", "base", "source", "wbr", "embed", "param", "col")
+        var at = 0
+        var count = 0
+        while (at < source.length) {
+            if (++count > 60000) invalidLibraryResponse()
+            val start = source.indexOf('<', at)
+            if (start < 0) { stack.last().add(libraryHtmlText(source.substring(at))); break }
+            stack.last().add(libraryHtmlText(source.substring(at, start)))
+            if (source.startsWith("<!--", start)) {
+                at = source.indexOf("-->", start + 4).takeIf { it >= 0 }?.plus(3) ?: source.length
+                continue
+            }
+            var end = start + 1
+            var quote: Char? = null
+            while (end < source.length) {
+                val c = source[end]
+                if (quote != null) { if (c == quote) quote = null }
+                else if (c == '\'' || c == '"') quote = c
+                else if (c == '>') break
+                end++
+            }
+            if (end == source.length) invalidLibraryResponse()
+            val raw = source.substring(start + 1, end).trim()
+            at = end + 1
+            if (raw.startsWith("!") || raw.startsWith("?")) continue
+            val closing = raw.startsWith("/")
+            val tag = raw.removePrefix("/").takeWhile { it.isLetterOrDigit() || it == '-' }.lowercase()
+            if (tag.isBlank()) continue
+            if (closing) {
+                val index = stack.indexOfLast { it.tag == tag }
+                if (index > 0) while (stack.size > index) stack.removeAt(stack.lastIndex)
+                continue
+            }
+            if (tag == "script" || tag == "style") {
+                val close = source.indexOf("</$tag", at, ignoreCase = true)
+                at = if (close < 0) source.length else source.indexOf('>', close).let { if (it < 0) source.length else it + 1 }
+                continue
+            }
+            if (tag in setOf("li", "option", "tr", "td", "th") && stack.last().tag == tag) stack.removeAt(stack.lastIndex)
+            val attrs = linkedMapOf<String, String>()
+            val attrPattern = Regex("([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+)))?")
+            attrPattern.findAll(raw.substring(tag.length)).forEach {
+                val name = it.groupValues[1].lowercase()
+                attrs[name] = libraryHtmlText(it.groups[2]?.value ?: it.groups[3]?.value ?: it.groups[4]?.value ?: "")
+            }
+            val node = Element(tag, attrs, stack.last())
+            stack.last().add(node)
+            if (tag !in voidTags && !raw.endsWith('/')) {
+                if (stack.size >= 128) invalidLibraryResponse()
+                stack += node
+            }
+        }
+    }
+}
+
+internal fun libraryHtmlText(text: String): String = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);").replace(text) {
+    val name = it.groupValues[1]
+    val point = when {
+        name.startsWith("#x", true) -> name.drop(2).toIntOrNull(16)
+        name.startsWith("#") -> name.drop(1).toIntOrNull()
+        else -> null
+    }
+    when {
+        point != null && point in 0..0x10ffff && point !in 0xd800..0xdfff -> if (point <= 0xffff) point.toChar().toString()
+            else { val p = point - 0x10000; "${(0xd800 + (p shr 10)).toChar()}${(0xdc00 + (p and 1023)).toChar()}" }
+        else -> mapOf("amp" to "&", "quot" to "\"", "apos" to "'", "lt" to "<", "gt" to ">", "nbsp" to " ",
+            "agrave" to "à", "egrave" to "è", "eacute" to "é", "igrave" to "ì", "ograve" to "ò", "ugrave" to "ù")[name] ?: it.value
+    }
+}
+
+internal fun inlineArguments(html: LibraryHtml.Element, function: String, count: Int): List<JsonElement>? {
+    val handler = html.attr("onclick") ?: html.attr("onchange") ?: return null
+    val match = Regex("(?:^|[^A-Za-z0-9_])${Regex.escape(function)}\\s*\\(").find(handler) ?: return null
+    return LibraryDwrReader(handler.substring(match.range.last + 1)).arguments(count)
+}
+
+internal fun requireLibraryHtml(dto: JsonObject): LibraryHtml {
+    val html = LibraryHtml(dto.string("html"))
+    if (html.elements.any { it.tag == "form" && it.attr("action").orEmpty().contains("/cas/login") })
+        throw UniSdkException(UniSdkErrorCode.LIBRARY_SESSION_EXPIRED)
+    return html
+}
+
+internal fun librarySearch(dto: JsonObject, page: Int): LibrarySearchPage {
+    val html = requireLibraryHtml(dto)
+    if (html.id("listarisultati") == null) invalidLibraryResponse()
+    val docs = html.elements.filter { it.hasClass("documento") && it.attr("data-idopac") != null }
+    val books = docs.map { node ->
+        val id = node.attr("data-idopac")!!
+        val title = node.all().firstOrNull { it.tag == "a" && it.attr("href").orEmpty().contains("/resource/$id") }?.text()
+            ?.takeIf { it.isNotBlank() } ?: invalidLibraryResponse()
+        LibraryBookSummary(id, title, node.text())
+    }
+    val totalText = html.id("numdoc")?.text() ?: invalidLibraryResponse()
+    val total = Regex("\\bdi\\s+([0-9.]+)", RegexOption.IGNORE_CASE).find(totalText)?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
+        ?: if (books.isEmpty() && Regex("\\b0\\b").containsMatchIn(totalText)) 0 else invalidLibraryResponse()
+    if ((total == 0) != books.isEmpty() || books.map { it.id }.toSet().size != books.size) invalidLibraryResponse()
+    return LibrarySearchPage(books, page, total)
+}
+
+internal fun libraryBook(dto: JsonObject, id: String, session: LibrarySession): LibraryBook {
+    val html = requireLibraryHtml(dto)
+    val title = dto["headTitle"]?.textOrNull()?.substringAfter(" | ")?.takeIf { it.isNotBlank() } ?: invalidLibraryResponse()
+    val actions = html.elements.mapNotNull { node ->
+        val args = inlineArguments(node, "S.d101K", 4) ?: return@mapNotNull null
+        if (args.take(3).any { it.textOrNull().isNullOrBlank() } || (args[3] as? JsonPrimitive)?.booleanOrNull == null) invalidLibraryResponse()
+        LibraryBookAction(node.text(), args[0].textOrNull()!!, args[1].textOrNull()!!, session, args)
+    }
+    return LibraryBook(id, title, html.root.text(), actions)
+}
+
+internal fun options(element: LibraryHtml.Element?): List<LibraryOption> = element?.all()?.filter { it.tag == "option" }
+    ?.filter { !it.attr("value").isNullOrBlank() && !it.attrs.containsKey("disabled") }
+    ?.map { LibraryOption(it.attr("value")!!, it.text()) } ?: emptyList()
+
+/** set.select.options creates new Option(option.text, option.value), as observed in 1.02.Verbs.js. */
+internal fun jsonLibraryOptions(value: JsonElement): List<LibraryOption> = (value as? JsonArray ?: invalidLibraryResponse()).map { entry ->
+    val option = entry as? JsonObject ?: invalidLibraryResponse()
+    LibraryOption(option.string("value"), option.string("text"))
+}.filter { it.id.isNotBlank() }
+
+private fun reservationRows(html: LibraryHtml, handlerPrefix: String): List<LibraryHtml.Element> {
+    // Personal table pagination is not reconstructed yet: never return an incomplete snapshot.
+    if (html.elements.any { node -> node.tag == "a" &&
+        (node.attr("onclick").orEmpty().contains("Dashboard.panel(") ||
+            node.attr("onclick").orEmpty().contains("Dashboard.open(") ||
+            node.attr("onclick").orEmpty().contains("Dashboard.refresh(")) &&
+        Regex("page|,\\s*[2-9][0-9]*", RegexOption.IGNORE_CASE).containsMatchIn(node.attr("onclick").orEmpty()) })
+        throw UniSdkException(UniSdkErrorCode.LIBRARY_RESPONSE_INVALID)
+    val tables = html.elements.filter { it.tag == "table" &&
+        (it.all().any { n -> n.attr("onclick").orEmpty().contains(handlerPrefix) } ||
+            it.all().any { n -> n.tag == "th" && Regex("prenot|risorsa|prestito|scadenza", RegexOption.IGNORE_CASE).containsMatchIn(n.text()) }) }
+    if (tables.isEmpty()) {
+        // Only an explicit empty table marker proves there are no records.
+        if (html.elements.any { it.hasClass("dataTables_empty") || it.hasClass("dt-empty") }) return emptyList()
+        invalidLibraryResponse()
+    }
+    return tables.flatMap { it.all().filter { n -> n.tag == "tr" && n.nearest("table") === it && n.children.any { c -> c.tag == "td" } &&
+        n.all().none { c -> c.hasClass("dataTables_empty") || c.hasClass("dt-empty") } } }
+}
+
+internal fun libraryMovements(dto: JsonObject, session: LibrarySession): List<LibraryBookMovement> {
+    val html = requireLibraryHtml(dto)
+    return reservationRows(html, "Dashboard.situazione.").map { row ->
+        val cancel = row.all().firstNotNullOfOrNull { inlineArguments(it, "Dashboard.situazione.cancella", 3) ?: inlineArguments(it, "A.d191a", 3) }
+        val renew = row.all().firstNotNullOfOrNull { inlineArguments(it, "Dashboard.situazione.proroga", 3) ?: inlineArguments(it, "A.d191c", 3) }
+        if (cancel != null && renew != null && cancel != renew) invalidLibraryResponse()
+        val args = cancel ?: renew ?: emptyList()
+        LibraryBookMovement(args.firstOrNull()?.textOrNull(), row.text(), cancel != null, renew != null, session, args)
+    }
+}
+
+internal fun libraryBookingContext(dto: JsonObject, session: LibrarySession): LibraryBookingContext {
+    val html = requireLibraryHtml(dto)
+    val type = html.field("tpRisorsa") ?: html.elements.firstOrNull { it.tag == "select" && it.attr("onchange").orEmpty().contains("Dashboard.prenotazioni.risorse(") }
+        ?: throw UniSdkException(UniSdkErrorCode.LIBRARY_SERVICE_UNAVAILABLE)
+    // The first argument is a DOM expression (this), not a data literal. Read the second argument only.
+    val user = html.field("idUtente")?.attr("value")?.takeIf { it.isNotBlank() }
+        ?: Regex("Dashboard\\.prenotazioni\\.risorse\\(\\s*this\\s*,\\s*([^)]*)\\)").find(type.attr("onchange").orEmpty())
+            ?.groupValues?.get(1)?.let { LibraryDwrReader(it).literal().textOrNull() }
+        ?: invalidLibraryResponse()
+    val rows = reservationRows(html, "Dashboard.prenotazioni.")
+    val bookings = rows.map { row ->
+        val cancel = row.all().firstNotNullOfOrNull { inlineArguments(it, "Dashboard.prenotazioni.cancella", 1) }
+        val id = cancel?.single()?.textOrNull()
+            ?: row.all().firstNotNullOfOrNull { inlineArguments(it, "Dashboard.prenotazioni.modificaNota", 2)?.first()?.textOrNull() }
+        LibraryResourceBooking(id, row.text(), cancel != null, session)
+    }
+    return LibraryBookingContext(options(type), bookings, session, user)
+}
+
+internal fun libraryCalendar(source: String, session: LibrarySession, user: String, resource: String): LibraryCalendar {
+    val html = LibraryHtml(source)
+    if (html.elements.any { it.tag == "form" && it.attr("action").orEmpty().contains("/cas/login") })
+        throw UniSdkException(UniSdkErrorCode.LIBRARY_SESSION_EXPIRED)
+    val token = Any()
+    val selects = html.elements.filter { it.tag == "select" && it.attr("data-id") != null }
+    val slots = selects.flatMap { select ->
+        val field = select.attr("data-id")!!.takeIf { it.isNotBlank() } ?: invalidLibraryResponse()
+        val row = select.nearest("tr", "li") ?: select.parent ?: select
+        val device = row.all().firstOrNull { it.tag == "input" && it.attr("data-id1") == field && it.attr("type") == "text" }
+            ?.attr("data-id1")
+        if (select.attrs.containsKey("disabled")) emptyList() else options(select).map { option ->
+            LibrarySlot(option.label, row.text(), device != null, field, option.id, device, token)
+        }
+    }
+    if (selects.isEmpty() && html.elements.none { it.attr("id") == "calendario" || it.hasClass("calendario") || it.hasClass("dataTables_empty") })
+        invalidLibraryResponse()
+    return LibraryCalendar(resource, html.root.text(), slots, session, user, token)
+}

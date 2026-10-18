@@ -1,0 +1,541 @@
+package com.anto426.unisdk.internal.academic
+
+import com.anto426.unisdk.backend.*
+import com.anto426.unisdk.model.*
+import com.anto426.unisdk.session.*
+import com.anto426.unisdk.transport.*
+import com.anto426.unisdk.errors.*
+import com.anto426.unisdk.platform.*
+import com.anto426.unisdk.internal.engine.*
+import com.anto426.unisdk.internal.logging.*
+import com.anto426.unisdk.internal.network.*
+import com.anto426.unisdk.internal.session.*
+import com.anto426.unisdk.internal.professor.*
+import com.anto426.unisdk.internal.profile.*
+import com.anto426.unisdk.internal.survey.*
+import com.anto426.unisdk.internal.content.*
+import com.anto426.unisdk.internal.transport.*
+import com.anto426.unisdk.internal.update.*
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+private data class StudyPlanCandidateItem(
+    val course: StudyPlanCourse,
+    val subtitle: String?,
+    val detail: String?,
+)
+
+internal suspend fun UniBackendEngine.loadStudyPlanSummaryPayload(
+    user: BackendUser,
+): JsonElement? {
+    val librettoItems =
+        user.matId
+            ?.let { matId ->
+                loadOptionalAcademicFeature(
+                    user = user,
+                    endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
+                    pathParams = mapOf("matId" to matId),
+                )
+            }
+            ?.let { payload -> extractObjects(payload) }
+            .orEmpty()
+
+    val stuId = user.stuId
+    if (stuId == null) {
+        return librettoItems.takeIf { it.isNotEmpty() }?.let { JsonArray(it) }
+    }
+
+    val plansPayload =
+        loadOptionalAcademicFeature(
+            user = user,
+            endpointTemplate = ApiConfig.studyPlanMetadataEndpoint,
+            pathParams = mapOf("stuId" to stuId),
+            queryParams = mapOf("order" to "-pianoId"),
+        )
+            ?: return librettoItems.takeIf { it.isNotEmpty() }?.let {
+                JsonArray(it)
+            }
+
+    val plans = extractObjects(plansPayload)
+    val selectedPlan =
+        selectPreferredStudyPlan(plans)
+            ?: return librettoItems.takeIf { it.isNotEmpty() }?.let {
+                JsonArray(it)
+            }
+                ?: plansPayload
+
+    val pianoId =
+        selectedPlan.firstString("id", "pianoId")
+            ?: return librettoItems.takeIf { it.isNotEmpty() }?.let {
+                JsonArray(it)
+            }
+                ?: plansPayload
+
+    val planPayload =
+        loadOptionalAcademicFeature(
+            user = user,
+            endpointTemplate = ApiConfig.completeStudyPlanEndpoint,
+            pathParams =
+                mapOf(
+                    "stuId" to stuId,
+                    "pianoId" to pianoId,
+                ),
+        )
+            ?: return librettoItems.takeIf { it.isNotEmpty() }?.let {
+                JsonArray(it)
+            }
+                ?: plansPayload
+
+    val planItems = extractStudyPlanActivityItems(planPayload)
+
+    if (planItems.isEmpty()) {
+        return librettoItems.takeIf { it.isNotEmpty() }?.let { JsonArray(it) }
+            ?: planPayload
+    }
+    if (librettoItems.isEmpty()) {
+        return JsonArray(planItems)
+    }
+    return JsonArray(mergeStudyPlanItems(librettoItems, planItems))
+}
+
+internal fun selectPreferredStudyPlan(plans: List<JsonObject>): JsonObject? =
+    plans
+        .sortedByDescending { it.firstInt("id", "pianoId") ?: 0 }
+        .firstOrNull { plan ->
+            plan.firstString("statoPiano", "status", "stato")
+                ?.lowercase()
+                ?.let { status ->
+                    status.contains("approv") ||
+                        status.contains("attiv") ||
+                        status.contains("definit")
+                } == true
+        }
+        ?: plans.firstOrNull()
+
+internal fun UniBackendEngine.extractStudyPlanActivityItems(
+    planPayload: JsonElement?,
+): List<JsonObject> =
+    when (planPayload) {
+        is JsonObject -> {
+            val activityArray =
+                listOf(
+                    "attivita",
+                    "attivitaDidattiche",
+                    "items",
+                    "elenco",
+                ).firstNotNullOfOrNull { key ->
+                    planPayload[key] as? JsonArray
+                }
+            if (activityArray != null) {
+                activityArray.mapNotNull { it as? JsonObject }
+            } else {
+                extractObjects(planPayload)
+            }
+        }
+
+        else -> extractObjects(planPayload)
+    }
+
+private suspend fun UniBackendEngine.loadOptionalAcademicFeature(
+    user: BackendUser,
+    endpointTemplate: String,
+    pathParams: Map<String, String> = emptyMap(),
+    queryParams: Map<String, String?> = emptyMap(),
+): JsonElement? =
+    optionalRemoteValue {
+        getAcademicJson(
+            endpointTemplate = endpointTemplate,
+            user = user,
+            pathParams = pathParams,
+            queryParams = queryParams,
+        )
+    }
+
+private fun UniBackendEngine.mergeStudyPlanItems(
+    librettoItems: List<JsonObject>,
+    planItems: List<JsonObject>,
+): List<JsonObject> {
+    val merged = mutableListOf<JsonObject>()
+    val seenKeys = mutableSetOf<String>()
+
+    librettoItems.forEachIndexed { index, item ->
+        val key = studyPlanItemKey(item, index)
+        if (seenKeys.add(key)) {
+            merged += item
+        }
+    }
+    planItems.forEachIndexed { index, item ->
+        val key = studyPlanItemKey(item, index + librettoItems.size)
+        if (seenKeys.add(key)) {
+            merged += item
+        }
+    }
+    return merged
+}
+
+private fun UniBackendEngine.studyPlanItemKey(item: JsonObject, index: Int): String {
+    val canonicalTitle =
+        item.firstString(
+            "adDes",
+            "description",
+            "des",
+            "nome",
+            "name",
+            "insegnamento",
+        )
+            ?: item.objectOrNull("chiaveADContestualizzata")
+                ?.firstString("adDes", "des", "name")
+    if (!canonicalTitle.isNullOrBlank()) {
+        val normalizedTitle =
+            canonicalTitle.trim().lowercase().replace("\\s+".toRegex(), " ")
+        val cfu = extractActivityCfu(item)
+        val year =
+            item.firstString("annoCorso", "year")?.trim()?.takeIf {
+                it.isNotBlank()
+            }
+                ?: "-"
+        val category =
+            item.firstString(
+                "ambitoDes",
+                "ambito",
+                "tipoAttivitaDes",
+                "tipoAttivita",
+                "tafDes",
+                "taf",
+                "gruppoDes",
+                "gruppo",
+                "settore",
+            )
+                ?: item.objectOrNull("chiaveADContestualizzata")
+                    ?.firstString(
+                        "ambitoDes",
+                        "ambito",
+                        "tipoAttivitaDes",
+                        "tipoAttivita",
+                        "tafDes",
+                        "taf",
+                        "gruppoDes",
+                        "gruppo",
+                        "settore",
+                    )
+        val normalizedCategory =
+            category?.trim()?.lowercase()?.replace("\\s+".toRegex(), " ") ?: "-"
+        return "study:$normalizedTitle|cfu:${cfu ?: -1}|year:$year|cat:$normalizedCategory"
+    }
+
+    return item.firstString("adId", "adCod", "adsceId", "code", "id")
+        ?: item.objectOrNull("chiaveADContestualizzata")
+            ?.firstString("adId", "adCod", "adsceId", "code", "id")
+        ?: "idx:$index"
+}
+
+internal fun UniBackendEngine.extractStudyPlanCourses(
+    payload: JsonElement?,
+): List<StudyPlanCourse> {
+    val rawItems =
+        extractObjects(payload).mapIndexedNotNull { _, item ->
+            val title =
+                item.firstString(
+                    "adDes",
+                    "description",
+                    "des",
+                    "nome",
+                    "name",
+                    "insegnamento",
+                )
+                    ?: item.objectOrNull("chiaveADContestualizzata")
+                        ?.firstString("adDes", "des")
+            if (title.isNullOrBlank()) {
+                return@mapIndexedNotNull null
+            }
+
+            val esito = item.objectOrNull("esito") ?: item.objectOrNull("ESITO")
+            val voto =
+                item.firstInt("rating", "voto", "VOTO")
+                    ?: esito?.firstInt("voto", "rating", "VOTO")
+            val lode =
+                item.firstInt("lode", "lodeFlg", "LODE", "LODE_FLG")
+                    ?: esito?.firstInt(
+                        "lodeFlg",
+                        "lode",
+                        "LODE_FLG",
+                        "LODE",
+                    )
+            val giudizioRaw =
+                item.firstString(
+                    "judgement",
+                    "tipoGiudCod",
+                    "tipoGiudizio",
+                    "giudizio",
+                    "TIPO_GIUD_COD",
+                )
+                    ?: esito?.firstString(
+                        "tipoGiudCod",
+                        "tipoGiudizio",
+                        "giudizio",
+                        "TIPO_GIUD_COD",
+                    )
+            val giudizio = giudizioRaw?.trim()?.takeIf { it.isNotBlank() }
+            val stato =
+                item.firstString(
+                    "state",
+                    "statoDes",
+                    "stato",
+                    "status",
+                    "desStatus",
+                    "desStato",
+                    "STATO",
+                    "DES_STATO",
+                )
+                    ?: item.objectOrNull("stato")
+                        ?.firstString(
+                            "value",
+                            "description",
+                            "label",
+                        )
+                    ?: item.objectOrNull("statoAdsce")
+                        ?.firstString(
+                            "value",
+                            "description",
+                            "label",
+                        )
+            val valutazione =
+                item.firstString("evaluation")
+                    ?: esito?.objectOrNull("modValCod")
+                        ?.firstString(
+                            "value",
+                            "description",
+                            "label",
+                        )
+                    ?: esito?.firstString(
+                        "modValCod",
+                        "modValDes",
+                        "MOD_VAL_COD",
+                    )
+
+            val normalizedState = stato?.trim()?.uppercase()
+            val normalizedEvaluation = valutazione?.trim()?.uppercase()
+            val normalizedJudgement = giudizio?.trim()?.uppercase()
+            val judgementLabel =
+                when (normalizedJudgement) {
+                    "SUP", "IDO" -> "Idoneo"
+                    else -> giudizio
+                }
+            val passedWithRating =
+                voto != null &&
+                    voto in 18..30 &&
+                    (normalizedEvaluation == null ||
+                        normalizedEvaluation == "V" ||
+                        normalizedState == "S")
+            val passedWithJudgement =
+                isPositiveJudgement(giudizio) &&
+                    (normalizedEvaluation == null ||
+                        normalizedEvaluation == "G" ||
+                        normalizedState == "S")
+            val passedWithState = isPassedActivity(item)
+            val subtitle =
+                when {
+                    passedWithRating && lode == 1 ->
+                        "Superato $voto/30 e lode"
+
+                    passedWithRating -> "Superato $voto/30"
+                    passedWithJudgement -> judgementLabel ?: "Superato"
+                    passedWithState -> "Superato"
+                    else -> "Da sostenere"
+                }
+
+            val syllabusRefId =
+                item.firstString(
+                    "adsceId",
+                    "ADSCE_ID",
+                    "adId",
+                    "AD_ID",
+                    "idRigaLibretto",
+                    "adCod",
+                )
+                    ?: item.objectOrNull("chiaveADContestualizzata")
+                        ?.firstString(
+                            "adsceId",
+                            "ADSCE_ID",
+                            "adId",
+                            "AD_ID",
+                            "adCod",
+                            "id",
+                        )
+
+            val cfu = extractActivityCfu(item)
+            val year = item.firstString("annoCorso", "year")
+            val category =
+                item.firstString(
+                    "ambitoDes",
+                    "ambito",
+                    "tipoAttivitaDes",
+                    "tipoAttivita",
+                    "tafDes",
+                    "taf",
+                    "gruppoDes",
+                    "gruppo",
+                    "settore",
+                )
+                    ?: item.objectOrNull("chiaveADContestualizzata")
+                        ?.firstString(
+                            "ambitoDes",
+                            "ambito",
+                            "tipoAttivitaDes",
+                            "tipoAttivita",
+                            "tafDes",
+                            "taf",
+                            "gruppoDes",
+                            "gruppo",
+                            "settore",
+                        )
+            val date =
+                normalizeDate(
+                    esito?.firstString("dataEsa")
+                        ?: item.firstString("formattedDate", "date"),
+                )
+            val detail =
+                listOfNotNull(
+                    category?.takeIf { it.isNotBlank() }?.let {
+                        "Categoria $it"
+                    },
+                    cfu?.takeIf { it > 0 }?.let { "CFU $it" },
+                    year?.takeIf { it.isNotBlank() }?.let {
+                        "Anno $it"
+                    },
+                    date?.takeIf { it.isNotBlank() },
+                )
+                    .joinToString(" | ")
+                    .ifBlank { null }
+
+            StudyPlanCandidateItem(
+                course =
+                    StudyPlanCourse(
+                        title = title,
+                        cfu = cfu,
+                        year = year?.filter(Char::isDigit)?.toIntOrNull(),
+                        completed = passedWithRating || passedWithJudgement || passedWithState,
+                        adsceId = syllabusRefId,
+                        category = category,
+                        completionDate = date,
+                    ),
+                subtitle = subtitle,
+                detail = detail,
+            )
+        }
+    if (rawItems.isEmpty()) {
+        return extractFallbackStudyPlanCourses(payload)
+    }
+
+    return rawItems
+        .groupBy { studyPlanCandidateKey(it) }
+        .values
+        .map { group -> chooseBestStudyPlanCandidate(group).course }
+        .sortedBy { it.title.lowercase() }
+}
+
+private fun studyPlanCandidateKey(item: StudyPlanCandidateItem): String {
+    val normalizedTitle = item.course.title.trim().lowercase().replace("\\s+".toRegex(), " ")
+    val cfu =
+        Regex("CFU\\s*(\\d+)", RegexOption.IGNORE_CASE)
+            .find(item.detail.orEmpty())
+            ?.groupValues
+            ?.getOrNull(1)
+            ?: "-"
+    val year =
+        Regex("Anno\\s*([^|]+)", RegexOption.IGNORE_CASE)
+            .find(item.detail.orEmpty())
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: "-"
+    return "$normalizedTitle|cfu:$cfu|year:$year"
+}
+
+private fun chooseBestStudyPlanCandidate(items: List<StudyPlanCandidateItem>): StudyPlanCandidateItem =
+    items.maxByOrNull { item ->
+        var score = 0
+        if (!item.course.adsceId.isNullOrBlank()) {
+            score += 25
+        }
+        val subtitle = item.subtitle.orEmpty().lowercase()
+        if (subtitle.contains("superato") ||
+            subtitle.contains("idone") ||
+            subtitle.contains("sup") ||
+            subtitle.contains("ido")
+        ) {
+            score += 100
+        }
+        if (Regex("\\b(3[0]|[12]\\d)\\b").containsMatchIn(item.subtitle.orEmpty())) {
+            score += 30
+        }
+        if (!item.detail.isNullOrBlank()) {
+            score += 10
+            score += item.detail.length.coerceAtMost(30)
+        }
+        score
+    }
+        ?: items.first()
+
+private fun UniBackendEngine.extractFallbackStudyPlanCourses(
+    payload: JsonElement?,
+): List<StudyPlanCourse> {
+    val objects = extractObjects(payload)
+    if (objects.isNotEmpty()) {
+        return objects.mapIndexed { index, item ->
+            StudyPlanCourse(title = extractFallbackCourseTitle(item, index))
+        }
+    }
+
+    return when (payload) {
+        is JsonArray ->
+            payload.mapIndexedNotNull { index, item ->
+                when (item) {
+                    is JsonObject -> StudyPlanCourse(title = extractFallbackCourseTitle(item, index))
+                    is JsonPrimitive ->
+                        item.contentOrNull()
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { value -> StudyPlanCourse(title = value) }
+
+                    else -> null
+                }
+            }
+
+        is JsonObject -> listOf(StudyPlanCourse(title = extractFallbackCourseTitle(payload, 0)))
+        is JsonPrimitive ->
+            payload.contentOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { value -> listOf(StudyPlanCourse(title = value)) }
+                .orEmpty()
+
+        else -> emptyList()
+    }
+}
+
+private fun extractFallbackCourseTitle(item: JsonObject, index: Int): String =
+    item.firstString(
+        "titolo",
+        "title",
+        "des",
+        "description",
+        "adDes",
+        "nome",
+        "name",
+        "insegnamento",
+        "materia",
+        "subject",
+        "course",
+        "newsTitle",
+        "oggetto",
+        "messaggio",
+        "message",
+        "contenuto",
+        "content",
+        "descrizione",
+        "desApp",
+    )
+        ?: "Elemento ${index + 1}"

@@ -8,6 +8,10 @@ Pure Kotlin Multiplatform (KMP) SDK for UniApp & Cineca API client communication
 - **Cross-Platform**: Android & iOS support via Ktor HTTP Client.
 - **Zero UI Dependencies**: Fully decoupled from Compose UI and Android view hierarchy.
 
+Login/registration, backend errors and academic routing follow the official UniMol
+3.8.6 protocol. See [Backend protocol and migration decisions](docs/backend-protocol.md)
+for service IDs, attestation integration and validation limits.
+
 ## Platforms
 - Android (JVM 21 / Min SDK 24)
 - iOS (Arm64, Simulator Arm64)
@@ -18,13 +22,13 @@ Bug reports use public GitHub issue drafts via `ProjectInfo.bugReportUrl()`; the
 
 Questo repository compila e pubblica lo SDK autonomamente; UniApp non include i suoi sorgenti.
 La toolchain richiede JDK 21, Gradle 9.7.1, Kotlin 2.4.20 e AGP 9.4.0 (Android API 37).
-La versione Maven della pubblicazione è `1.0.<github.run_number>`, oppure il valore esplicito
+La versione Maven della pubblicazione è `2.0.<github.run_number>`, oppure il valore esplicito
 passato con `-PsdkVersion=<versione>`. Una Release già pubblicata non viene sovrascritta.
 
 Verifica locale e pubblicazione nel solo repository Maven di staging:
 
 ```sh
-./gradlew -PsdkVersion=1.0.0-local :testAndroidHostTest :publishAllPublicationsToStagingRepository
+./gradlew -PsdkVersion=2.0.0-local :testAndroidHostTest :publishAllPublicationsToStagingRepository
 ```
 
 Il pacchetto contiene Android AAR, metadati Maven/KMP e KLIB per iOS arm64 e simulator arm64.
@@ -34,7 +38,7 @@ la versione della dipendenza; le modifiche ai sorgenti locali non cambiano i bin
 
 ### Badge e immagini dei biglietti
 
-`StudentDetailsData.badgeQrValue` conserva il valore esplicito delle API; quando assente usa i campi accademici separati del profilo nel formato del badge ufficiale `matricola|cognome|nome|corso`. Non ricava nomi dal testo visualizzato e non produce codici con dati mancanti.
+`StudentDetails.badgeQrValue` conserva il valore esplicito delle API; quando assente usa i campi accademici separati del profilo nel formato del badge ufficiale `matricola|cognome|nome|corso`. Non ricava nomi dal testo visualizzato e non produce codici con dati mancanti.
 
 `TransportService.loadTransportTicketImage(session, booking.ticketUrl)` scarica i byte originali con la sessione trasporti. Supporta immagini PNG/JPEG/GIF/WebP dirette e pagine HTML con una sola immagine, anche incorporata in base64. Verifica origine HTTPS e reindirizzamenti e limita la risposta a 3 MiB. Pagine di login, formati diversi e pagine con più immagini sono segnalati come errore. Salvataggio e lettura dei codici spettano al consumatore; l'SDK non espone cookie o SID.
 

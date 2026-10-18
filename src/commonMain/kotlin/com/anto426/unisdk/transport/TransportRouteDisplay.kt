@@ -7,7 +7,7 @@ data class TransportRouteDisplay(
     val arrivalStop: String,
 )
 
-fun TransportRouteData.displayFor(direction: TransportDirection): TransportRouteDisplay {
+fun TransportRoute.displayFor(direction: TransportDirection): TransportRouteDisplay {
     val separator = when {
         " -> " in label -> " -> "
         " - " in label -> " - "
@@ -29,7 +29,7 @@ fun TransportRouteData.displayFor(direction: TransportDirection): TransportRoute
 fun TransportData.displayFor(booking: TransportBooking): TransportRouteDisplay {
     val label = availableRoutes.firstOrNull { it.code == booking.routeCode }?.label
         ?: booking.routeCode.ifBlank { routeLabel }
-    return TransportRouteData(booking.routeCode, label).displayFor(
+    return TransportRoute(booking.routeCode, label).displayFor(
         if (booking.isReturn) TransportDirection.RETURN else TransportDirection.OUTBOUND,
     )
 }

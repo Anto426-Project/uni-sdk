@@ -8,7 +8,7 @@ class TransportRouteDisplayTest {
     fun bookingDirectionChangesThePublicRouteNameAndStopsWithoutChangingItsCode() {
         val data = TransportData(
             routeLabel = "Campobasso/Pesche/A/R",
-            availableRoutes = listOf(TransportRouteData("A01", "Campobasso/Pesche/A/R")),
+            availableRoutes = listOf(TransportRoute("A01", "Campobasso/Pesche/A/R")),
             bookings = emptyList(),
             totalCount = 0,
         )
@@ -24,7 +24,7 @@ class TransportRouteDisplayTest {
     fun unknownRouteLabelsArePreservedInsteadOfInventingStops() {
         assertEquals(
             TransportRouteDisplay("Navetta studenti", "", ""),
-            TransportRouteData("N1", "Navetta studenti").displayFor(TransportDirection.RETURN),
+            TransportRoute("N1", "Navetta studenti").displayFor(TransportDirection.RETURN),
         )
     }
 }

@@ -19,7 +19,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 60
     env:
-      SDK_VERSION: 1.0.${{ github.run_number }}
+      SDK_VERSION: 2.0.${{ github.run_number }}
     defaults:
       run:
         shell: bash

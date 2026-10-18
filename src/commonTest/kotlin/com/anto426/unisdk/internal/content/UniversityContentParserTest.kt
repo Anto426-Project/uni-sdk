@@ -1,0 +1,256 @@
+package com.anto426.unisdk.internal.content
+
+import com.anto426.unisdk.backend.*
+import com.anto426.unisdk.model.*
+import com.anto426.unisdk.session.*
+import com.anto426.unisdk.transport.*
+import com.anto426.unisdk.errors.*
+import com.anto426.unisdk.platform.*
+import com.anto426.unisdk.internal.engine.*
+import com.anto426.unisdk.internal.logging.*
+import com.anto426.unisdk.internal.network.*
+import com.anto426.unisdk.internal.session.*
+import com.anto426.unisdk.internal.academic.*
+import com.anto426.unisdk.internal.professor.*
+import com.anto426.unisdk.internal.profile.*
+import com.anto426.unisdk.internal.survey.*
+import com.anto426.unisdk.internal.transport.*
+import com.anto426.unisdk.internal.update.*
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondOk
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class UniversityContentParserTest {
+    private val backend =
+        UniBackendEngine(HttpClient(MockEngine { respondOk() }))
+
+    @Test
+    fun attendanceFixtureKeepsDomainFieldsSeparate() {
+        val payload =
+            json(
+                """
+                {
+                  "attendancePayload": [{
+                    "idPresenza": "presence-1",
+                    "stato": "validata",
+                    "locationVerified": true,
+                    "locationCode": "2",
+                    "insegnamento": {
+                      "adDes": "Algoritmi",
+                      "adsceId": "activity-42",
+                      "ore": "48"
+                    },
+                    "lezione": {
+                      "dataLezione": "2026-08-29",
+                      "oraInizio": "09:00",
+                      "oraFine": "11:00",
+                      "aula": "Aula A",
+                      "durata_ore": "2"
+                    },
+                    "docente": {"nome": "Ada", "cognome": "Lovelace"}
+                  }]
+                }
+                """,
+            )
+
+        val record = backend.parseAttendanceHistory(payload).single()
+
+        assertEquals("presence-1", record.id)
+        assertEquals("activity-42", record.teachingActivityId)
+        assertEquals("Algoritmi", record.courseName)
+        assertEquals("Ada Lovelace", record.teacherName)
+        assertEquals(2.0, record.durationHours)
+        assertEquals(true, record.locationVerified)
+    }
+
+    @Test
+    fun contactsAndNewsFixturesAreDeduplicatedIntoDomainModels() {
+        val contacts =
+            backend.parseUniversityContacts(
+                json(
+                    """
+                    [{
+                      "id": "contact-1",
+                      "nome": "Ada",
+                      "cognome": "Lovelace",
+                      "email_utente": "ada@example.test",
+                      "tel1": "+39 111",
+                      "tel2": "+39 111",
+                      "struttura": "Dipartimento",
+                      "citta": "Campobasso"
+                    }]
+                    """,
+                ),
+            )
+        val news =
+            backend.parseUniversityNews(
+                json(
+                    """
+                    [
+                      {"id":"news-1","titolo":"Avviso","contenuto":"Testo","data":"2026-08-29","tipo":"Ateneo"},
+                      {"id":"news-1","titolo":"Avviso","contenuto":"Testo","data":"2026-08-29","tipo":"Ateneo"}
+                    ]
+                    """,
+                ),
+            )
+
+        assertEquals(listOf("+39 111"), contacts.single().phones)
+        assertEquals("Ada Lovelace", contacts.single().displayName)
+        assertEquals(1, news.size)
+        assertEquals("Testo", news.single().content)
+    }
+
+    @Test
+    fun contactKeepsEveryPhoneAndSeparateLocationFields() {
+        val contacts = backend.parseUniversityContacts(
+            json(
+                """
+                [{
+                  "id": " contact-1 ",
+                  "nome": " Ada ",
+                  "cognome": " Lovelace ",
+                  "email_utente": " ada@example.test ",
+                  "tel1": " +39 111 ",
+                  "tel2": "+39 222",
+                  "tel3": "+39 333",
+                  "tel4": "+39 444",
+                  "telefono": "+39 555",
+                  "phone": "+39 666",
+                  "mobile": "+39 777",
+                  "struttura": " Dipartimento ",
+                  "indirizzo": " Via Esempio 1 ",
+                  "edificio": " Edificio A ",
+                  "citta": " Pesche "
+                }]
+                """,
+            ),
+        )
+
+        assertEquals(
+            UniversityContact(
+                id = "contact-1",
+                firstName = "Ada",
+                lastName = "Lovelace",
+                displayName = "Ada Lovelace",
+                email = "ada@example.test",
+                phones = listOf("+39 111", "+39 222", "+39 333", "+39 444", "+39 555", "+39 666", "+39 777"),
+                organization = "Dipartimento",
+                address = "Via Esempio 1",
+                building = "Edificio A",
+                city = "Pesche",
+            ),
+            contacts.single(),
+        )
+    }
+
+    @Test
+    fun contactsWithEnglishAliasesAreRecognizedWithoutAnEmail() {
+        val contacts = backend.parseUniversityContacts(
+            json(
+                """
+                {"contacts": [
+                  {"contactId":"contact-1","name":"Ada","surname":"Lovelace","phone":"+39 111"},
+                  {"userId":"office-1","structure":"Student Office","building":"Building A","address":"Example Street 1","city":"Pesche"}
+                ]}
+                """,
+            ),
+        )
+
+        assertEquals(listOf("contact-1", "office-1"), contacts.map { it.id })
+        assertEquals(listOf("Ada Lovelace", "Student Office"), contacts.map { it.displayName })
+        assertEquals(listOf("+39 111"), contacts.first().phones)
+        assertEquals("Building A", contacts.last().building)
+        assertEquals("Example Street 1", contacts.last().address)
+        assertEquals("Pesche", contacts.last().city)
+    }
+
+    @Test
+    fun contactDeduplicationKeepsDifferentIdsAdditionalPhonesAndBuildings() {
+        val base = json(
+            """
+            {"id":"contact-1","nome":"Ada","cognome":"Lovelace",
+             "email_utente":"office@example.test","tel1":"+39 111","tel2":"+39 222",
+             "struttura":"Dipartimento","indirizzo":"Via Esempio 1","citta":"Pesche"}
+            """,
+        ).jsonObject
+        val variants = listOf(
+            "id" to "contact-2",
+            "tel3" to "+39 333",
+            "tel4" to "+39 444",
+            "telefono" to "+39 555",
+            "phone" to "+39 666",
+            "mobile" to "+39 777",
+            "edificio" to "Edificio A",
+        ).map { (field, value) -> JsonObject(base + (field to JsonPrimitive(value))) }
+
+        val contacts = backend.parseUniversityContacts(JsonArray(listOf(base) + variants + base))
+
+        assertEquals(8, contacts.size)
+        assertEquals(2, contacts.map { it.id }.distinct().size)
+        assertEquals(
+            setOf("+39 111", "+39 222", "+39 333", "+39 444", "+39 555", "+39 666", "+39 777"),
+            contacts.flatMap { it.phones }.toSet(),
+        )
+        assertEquals("Edificio A", contacts.last().building)
+    }
+
+    @Test
+    fun contactDeduplicationNormalizesAliasesWhitespaceAndPhoneOrder() {
+        val contacts = backend.parseUniversityContacts(
+            json(
+                """
+                [{
+                  "id":" contact-1 ","nome":" Ada ","cognome":" Lovelace ",
+                  "email_utente":" ada@example.test ","tel1":"+39 222","tel2":"+39 111",
+                  "struttura":" Dipartimento ","indirizzo":" Via Esempio 1 ",
+                  "edificio":" Edificio A ","citta":" Pesche "
+                },{
+                  "contactId":"contact-1","name":"Ada","surname":"Lovelace",
+                  "email":"ada@example.test","phone":"+39 111","mobile":"+39 222",
+                  "structure":"Dipartimento","address":"Via Esempio 1",
+                  "building":"Edificio A","city":"Pesche"
+                }]
+                """,
+            ),
+        )
+
+        assertEquals(listOf("+39 222", "+39 111"), contacts.single().phones)
+    }
+
+    @Test
+    fun contactsPreferFullExternalNumbersAndKeepExtensionsAndRealDetails() {
+        val contact = backend.parseUniversityContacts(json(
+            """[{"fullname":"Ada Lovelace","externalTelephone":"+39 0874 404 281 / +39 0874 404 493",
+                "tel1":"2281","internalTelephone":"2493","phones":["+39 0874 404 281"],
+                "role":"Professoressa","organization":"Dipartimento","officeHours":"Martedì 10:00",
+                "building":"Edificio II","city":"Campobasso"}]""",
+        )).single()
+
+        assertEquals("Ada Lovelace", contact.displayName)
+        assertEquals(listOf("+39 0874 404 281", "+39 0874 404 493", "2281", "2493"), contact.phones)
+        assertEquals("Professoressa", contact.role)
+        assertEquals("Martedì 10:00", contact.officeHours)
+        assertEquals("Edificio II", contact.building)
+    }
+
+    @Test
+    fun newsCategoriesUseTheActualUniversityDepartmentAndCourseSources() {
+        val news = backend.parseUniversityNews(json(
+            """[{"id":"one","title":"Ateneo","tipo":16},
+                {"id":"two","title":"Dipartimento","tipo":"14"},
+                {"id":"three","title":"Corso","tipo":"in evidenza","__newsSourceType":"Corso di studi"}]""",
+        ))
+
+        assertEquals(listOf("Ateneo", "Dipartimento", "Corso di studi"), news.map { it.category })
+    }
+
+    private fun json(raw: String) = Json.parseToJsonElement(raw.trimIndent())
+}

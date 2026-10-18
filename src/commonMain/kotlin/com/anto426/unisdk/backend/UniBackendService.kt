@@ -1,27 +1,27 @@
 package com.anto426.unisdk.backend
 
-import com.anto426.unisdk.backend.model.AppUpdateInfo
-import com.anto426.unisdk.backend.model.AttendanceRecord
-import com.anto426.unisdk.backend.model.CareerData
-import com.anto426.unisdk.backend.model.ConnectedDeviceData
-import com.anto426.unisdk.backend.model.CourseSyllabusData
-import com.anto426.unisdk.backend.model.ExamRoundData
-import com.anto426.unisdk.backend.model.LoginCareerOption
-import com.anto426.unisdk.backend.model.StudyPlanData
-import com.anto426.unisdk.backend.model.SurveyCourseData
-import com.anto426.unisdk.backend.model.StudentDetailsData
-import com.anto426.unisdk.backend.model.SurveyFirstPageData
-import com.anto426.unisdk.backend.model.SurveySaveRequest
-import com.anto426.unisdk.backend.model.TaxesData
-import com.anto426.unisdk.backend.model.UniversityContact
-import com.anto426.unisdk.backend.model.UniversityNews
-import com.anto426.unisdk.backend.model.ProfessorDashboardData
-import com.anto426.unisdk.transport.TransportService
+import com.anto426.unisdk.model.AppUpdateInfo
+import com.anto426.unisdk.model.AttendanceRecord
+import com.anto426.unisdk.model.Career
+import com.anto426.unisdk.model.ConnectedDevice
+import com.anto426.unisdk.model.CourseSyllabus
+import com.anto426.unisdk.model.ExamRound
+import com.anto426.unisdk.model.LoginCareerOption
+import com.anto426.unisdk.model.ProfessorDashboard
+import com.anto426.unisdk.model.StudentDetails
+import com.anto426.unisdk.model.StudyPlan
+import com.anto426.unisdk.model.SurveyCourse
+import com.anto426.unisdk.model.SurveyForm
+import com.anto426.unisdk.model.SurveySaveRequest
+import com.anto426.unisdk.model.Taxes
+import com.anto426.unisdk.model.UniversityContact
+import com.anto426.unisdk.model.UniversityNews
 import com.anto426.unisdk.session.AuthenticationResult
+import com.anto426.unisdk.session.SessionResumeResult
 import com.anto426.unisdk.session.UniCredentials
 import com.anto426.unisdk.session.UniSession
 import com.anto426.unisdk.session.UniSessionTicket
-import com.anto426.unisdk.session.SessionResumeResult
+import com.anto426.unisdk.transport.TransportService
 
 interface UniBackendService : TransportService {
     suspend fun login(
@@ -35,36 +35,36 @@ interface UniBackendService : TransportService {
     suspend fun isSessionValid(session: UniSession, credentials: UniCredentials): Boolean
     suspend fun closeSession(session: UniSession)
 
-    suspend fun loadCareer(session: UniSession, credentials: UniCredentials): CareerData
-    suspend fun loadStudyPlan(session: UniSession, credentials: UniCredentials): StudyPlanData
+    suspend fun loadCareer(session: UniSession, credentials: UniCredentials): Career
+    suspend fun loadStudyPlan(session: UniSession, credentials: UniCredentials): StudyPlan
     suspend fun loadProfessorDashboard(
         session: UniSession,
         credentials: UniCredentials,
-    ): ProfessorDashboardData
+    ): ProfessorDashboard
 
-    suspend fun loadExamRounds(session: UniSession, credentials: UniCredentials): List<ExamRoundData>
+    suspend fun loadExamRounds(session: UniSession, credentials: UniCredentials): List<ExamRound>
     suspend fun loadCourseSyllabus(
         session: UniSession,
         credentials: UniCredentials,
         adsceId: String,
-    ): CourseSyllabusData
+    ): CourseSyllabus
     suspend fun bookExamRound(
         session: UniSession,
         credentials: UniCredentials,
-        round: ExamRoundData,
+        round: ExamRound,
     ): String
     suspend fun cancelExamRound(
         session: UniSession,
         credentials: UniCredentials,
-        round: ExamRoundData,
+        round: ExamRound,
     ): String
 
-    suspend fun loadTaxes(session: UniSession, credentials: UniCredentials): TaxesData
+    suspend fun loadTaxes(session: UniSession, credentials: UniCredentials): Taxes
 
     suspend fun loadStudentDetails(
         session: UniSession,
         credentials: UniCredentials,
-    ): StudentDetailsData
+    ): StudentDetails
     suspend fun loadProfileImage(
         session: UniSession,
         credentials: UniCredentials,
@@ -74,7 +74,7 @@ interface UniBackendService : TransportService {
     suspend fun loadConnectedDevices(
         session: UniSession,
         credentials: UniCredentials,
-    ): List<ConnectedDeviceData>
+    ): List<ConnectedDevice>
     suspend fun disconnectDevice(
         session: UniSession,
         credentials: UniCredentials,
@@ -90,19 +90,19 @@ interface UniBackendService : TransportService {
         credentials: UniCredentials,
         courseId: String,
         tagList: String,
-    ): SurveyFirstPageData
+    ): SurveyForm
 
     suspend fun loadSurveyCourses(
         session: UniSession,
         credentials: UniCredentials,
-    ): List<SurveyCourseData>
+    ): List<SurveyCourse>
 
     suspend fun loadSurveyQuestions(
         session: UniSession,
         credentials: UniCredentials,
         courseId: String,
         request: SurveySaveRequest,
-    ): SurveyFirstPageData
+    ): SurveyForm
 
     suspend fun loadSurveyCompilationStatus(
         session: UniSession,
@@ -146,5 +146,4 @@ interface UniBackendService : TransportService {
         currentVersionCode: Int?,
         preferredUpdateChannel: String? = null,
     ): AppUpdateInfo?
-
 }

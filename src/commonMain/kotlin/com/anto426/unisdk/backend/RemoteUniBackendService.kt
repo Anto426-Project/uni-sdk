@@ -1,19 +1,30 @@
 package com.anto426.unisdk.backend
 
-import io.ktor.client.HttpClient
 import com.anto426.unisdk.errors.sdkCall
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import io.ktor.client.HttpClient
 
 class RemoteUniBackendService private constructor(
-    private val engine: RemoteUniBackendServiceEngine,
+    private val engine: UniBackendEngine,
     private val ownsClient: Boolean,
 ) : UniBackendService by engine {
     constructor() : this(
-        engine = RemoteUniBackendServiceEngine(),
+        engine = UniBackendEngine(),
         ownsClient = true,
     )
 
     constructor(client: HttpClient) : this(
-        engine = RemoteUniBackendServiceEngine(client),
+        engine = UniBackendEngine(client),
+        ownsClient = false,
+    )
+
+    constructor(registrationAttestationProvider: RegistrationAttestationProvider) : this(
+        engine = UniBackendEngine(registrationAttestationProvider = registrationAttestationProvider),
+        ownsClient = true,
+    )
+
+    constructor(client: HttpClient, registrationAttestationProvider: RegistrationAttestationProvider) : this(
+        engine = UniBackendEngine(client, registrationAttestationProvider),
         ownsClient = false,
     )
 
