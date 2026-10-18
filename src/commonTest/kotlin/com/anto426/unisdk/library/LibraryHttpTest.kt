@@ -70,6 +70,10 @@ class LibraryHttpTest {
     @Test fun casResourceCalendarCreationAndCancellationFollowThePublishedWireContract() = runTest {
         val methods = mutableListOf<String>()
         var logged = false
+        var bookingFormReads = 0
+        val bookingList = """<section class="section-pre"><li class="aggiungi"><a onclick="Dashboard.open('pre',{mode:'new'})">Nuova</a></li>
+            <div class="prenotazioni"><table><tr><th>Risorsa</th></tr><tr><td>Sala Pesche</td>
+            <td><a onclick="Dashboard.prenotazioni.cancella('reservation-1')">Annulla</a></td></tr></table></div></section>"""
         val service = RemoteLibraryService {
             client(MockEngine { request ->
                 val body = (request.body as? TextContent)?.text.orEmpty()
@@ -85,11 +89,27 @@ class LibraryHttpTest {
                         assertEquals("student", values["username"])
                         assertEquals("p&àss", values["password"])
                         logged = true
-                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/SebinaOpac/.s?tipoAut=CAS"))
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/SebinaOpac/.s?tipoAut=CAS&ticket=ST-test"))
                     }
-                    path.endsWith(".s") -> { assertEquals(HttpMethod.Get, request.method); respond("connected") }
+                    path.endsWith(".s") -> {
+                        assertEquals(HttpMethod.Get, request.method)
+                        assertEquals(setOf("tipoAut", "ticket"), request.url.parameters.names())
+                        assertEquals("ST-test", request.url.parameters["ticket"])
+                        respond("connected")
+                    }
                     path.endsWith("W.d350.dwr") -> respond(callback(body, dto(dialog)))
-                    path.endsWith("A.a190.dwr") -> respond(callback(body, dto(if (body.contains("string:pre")) panel else "<div id='dashboard'>Connected</div>")))
+                    path.endsWith("A.a190.dwr") -> {
+                        val html = when {
+                            !body.contains("string:pre") -> "<div id='dashboard'>Connected</div>"
+                            body.contains("=string:new") -> {
+                                bookingFormReads++
+                                """<select name="tpRisorsa" onchange="Dashboard.prenotazioni.risorse(this,'user-1')">
+                                    <option value="study">Sala studio</option><option value="pickup">Ritiro libri</option></select>"""
+                            }
+                            else -> bookingList
+                        }
+                        respond(callback(body, dto(html)))
+                    }
                     path.endsWith("A.d197.dwr") -> {
                         assertTrue(body.contains("c0-param0=string:study"))
                         assertTrue(body.contains("c0-param1=string:user-1"))
@@ -117,6 +137,8 @@ class LibraryHttpTest {
         val session = service.openSession(UniCredentials("student", "p&àss"))
         val context = service.loadBookingContext(session)
         assertEquals(listOf("study", "pickup"), context.types.map { it.id })
+        assertEquals(1, bookingFormReads)
+        assertEquals("reservation-1", context.bookings.single().id)
         val selection = service.loadResourceSelection(session, context, "study")
         assertEquals("room-1", selection.resources.single().id)
         val calendar = service.loadCalendar(session, context, selection.resources.single().id)
@@ -125,6 +147,37 @@ class LibraryHttpTest {
         assertEquals(1, methods.count { it.endsWith("A.d197d.dwr") })
         service.cancelResourceBooking(session, context.bookings.single())
         service.close()
+    }
+
+    @Test fun redirectsReplacePreviousQueriesAndPreserveFragmentOnlyReferences() = runTest {
+        val cases = listOf(
+            "$origin/destination?fresh=1" to mapOf("fresh" to listOf("1")),
+            "/destination?fresh=1" to mapOf("fresh" to listOf("1")),
+            "destination?fresh=1" to mapOf("fresh" to listOf("1")),
+            "?fresh=1" to mapOf("fresh" to listOf("1")),
+            "/destination" to emptyMap(),
+            "?ticket=ST-a%2Bb&key=a&key=b" to mapOf("ticket" to listOf("ST-a+b"), "key" to listOf("a", "b")),
+            "#section" to mapOf("sysb" to listOf("universita")),
+            "" to mapOf("sysb" to listOf("universita")),
+        )
+        for ((location, expected) in cases) {
+            var requests = 0
+            val service = RemoteLibraryService {
+                client(MockEngine { request ->
+                    requests++
+                    if (requests == 1) {
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location))
+                    } else {
+                        assertEquals(expected, request.url.parameters.entries().associate { it.key to it.value }, location)
+                        respond(home)
+                    }
+                })
+            }
+            try {
+                service.closeSession(service.openGuestSession())
+                assertEquals(2, requests, location)
+            } finally { service.close() }
+        }
     }
 
     @Test fun loginNeverAcceptsA200OrCookieWithoutAnAuthenticatedPage() = runTest {

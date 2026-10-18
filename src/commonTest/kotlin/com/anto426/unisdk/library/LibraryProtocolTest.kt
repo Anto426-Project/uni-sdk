@@ -92,6 +92,35 @@ class LibraryProtocolTest {
         assertTrue(empty.isEmpty())
     }
 
+    @Test fun explicitEmptyMessagesAreScopedToTheRequestedPersonalList() {
+        val session = LibrarySession()
+        fun dto(html: String) = buildJsonObject { put("html", html) }
+        val message = "<p class='message empty'>Nessun prestito presente</p>"
+        assertTrue(libraryMovements(dto("<section><div class='situazione'>$message</div></section>"), session).isEmpty())
+        for (html in listOf(message, "<div class='prenotazioni'>$message</div>", "<div class='situazione'><p class='message'>Errore</p></div>")) {
+            assertFailsWith<UniSdkException> { libraryMovements(dto(html), session) }
+        }
+        val form = dto("""<select name="tpRisorsa" onchange="Dashboard.prenotazioni.risorse(this,'student-1')"><option value="study">Sala</option></select>""")
+        val context = libraryBookingContext(dto("<div class='prenotazioni'><p class='message empty'>Nessuna prenotazione in corso</p></div>"), session, form)
+        assertTrue(context.bookings.isEmpty())
+        assertEquals("student-1", context.userId)
+        assertEquals("study", context.types.single().id)
+    }
+
+    @Test fun bookingFormUsesOnlyTheServerProvidedAddActionData() {
+        fun dto(html: String) = buildJsonObject { put("html", html) }
+        for (function in listOf("Dashboard.open", "Dashboard.refresh")) {
+            val result = libraryBookingFormParameters(dto("""<li class="aggiungi"><a onclick="$function('pre', {mode:'new'}); return false;">Nuova prenotazione</a></li>"""))!!
+            assertEquals(JsonPrimitive("new"), result["mode"])
+            assertEquals(function == "Dashboard.refresh", result["refresh"] == JsonPrimitive(true))
+        }
+        for (html in listOf(
+            """<a onclick="Dashboard.open('pre',{mode:'new'})">Nuova</a>""",
+            """<li class="aggiungi"><a onclick="Dashboard.open('sit',{mode:'new'})">Nuova</a></li>""",
+            """<li class="aggiungi"><a onclick="Dashboard.open('pre',runSomething())">Nuova</a></li>""",
+        )) assertFailsWith<UniSdkException> { libraryBookingFormParameters(dto(html)) }
+    }
+
     @Test fun htmlAttributesKeepQuotedDelimitersAndDecodeEntityValues() {
         val html = LibraryHtml("""<input value="a &amp; b > c" name="service"><script>doNotRun()</script><p>Città &#x1F4DA;</p>""")
         assertEquals("a & b > c", html.field("service")?.attr("value"))

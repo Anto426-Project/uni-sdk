@@ -159,8 +159,15 @@ private fun reservationRows(html: LibraryHtml, handlerPrefix: String): List<Libr
         (it.all().any { n -> n.attr("onclick").orEmpty().contains(handlerPrefix) } ||
             it.all().any { n -> n.tag == "th" && Regex("prenot|risorsa|prestito|scadenza", RegexOption.IGNORE_CASE).containsMatchIn(n.text()) }) }
     if (tables.isEmpty()) {
-        // Only an explicit empty table marker proves there are no records.
+        // Sebina also renders an explicit empty message instead of a table.
         if (html.elements.any { it.hasClass("dataTables_empty") || it.hasClass("dt-empty") }) return emptyList()
+        val container = when (handlerPrefix) {
+            "Dashboard.situazione." -> "situazione"
+            "Dashboard.prenotazioni." -> "prenotazioni"
+            else -> invalidLibraryResponse()
+        }
+        if (html.elements.any { node -> node.tag == "p" && node.hasClass("message") && node.hasClass("empty") &&
+            generateSequence(node.parent) { it.parent }.any { it.hasClass(container) } }) return emptyList()
         invalidLibraryResponse()
     }
     return tables.flatMap { it.all().filter { n -> n.tag == "tr" && n.nearest("table") === it && n.children.any { c -> c.tag == "td" } &&
@@ -178,16 +185,35 @@ internal fun libraryMovements(dto: JsonObject, session: LibrarySession): List<Li
     }
 }
 
-internal fun libraryBookingContext(dto: JsonObject, session: LibrarySession): LibraryBookingContext {
+private fun bookingType(html: LibraryHtml): LibraryHtml.Element? = html.field("tpRisorsa")
+    ?: html.elements.firstOrNull { it.tag == "select" && it.attr("onchange").orEmpty().contains("Dashboard.prenotazioni.risorse(") }
+
+/** Follow only the data arguments of the server's add-booking link; never execute its handler. */
+internal fun libraryBookingFormParameters(dto: JsonObject): JsonObject? {
     val html = requireLibraryHtml(dto)
-    val type = html.field("tpRisorsa") ?: html.elements.firstOrNull { it.tag == "select" && it.attr("onchange").orEmpty().contains("Dashboard.prenotazioni.risorse(") }
+    if (bookingType(html) != null) return null
+    for (link in html.elements.filter { node -> node.tag == "a" &&
+        generateSequence(node.parent) { it.parent }.any { it.hasClass("aggiungi") } }) {
+        for (function in listOf("Dashboard.open", "Dashboard.refresh")) {
+            val args = inlineArguments(link, function, 2) ?: continue
+            if (args[0] != JsonPrimitive("pre")) continue
+            val parameters = args[1] as? JsonObject ?: invalidLibraryResponse()
+            return if (function == "Dashboard.refresh") JsonObject(parameters + ("refresh" to JsonPrimitive(true))) else parameters
+        }
+    }
+    throw UniSdkException(UniSdkErrorCode.LIBRARY_SERVICE_UNAVAILABLE)
+}
+
+internal fun libraryBookingContext(dto: JsonObject, session: LibrarySession, formDto: JsonObject = dto): LibraryBookingContext {
+    val html = requireLibraryHtml(formDto)
+    val type = bookingType(html)
         ?: throw UniSdkException(UniSdkErrorCode.LIBRARY_SERVICE_UNAVAILABLE)
     // The first argument is a DOM expression (this), not a data literal. Read the second argument only.
     val user = html.field("idUtente")?.attr("value")?.takeIf { it.isNotBlank() }
         ?: Regex("Dashboard\\.prenotazioni\\.risorse\\(\\s*this\\s*,\\s*([^)]*)\\)").find(type.attr("onchange").orEmpty())
             ?.groupValues?.get(1)?.let { LibraryDwrReader(it).literal().textOrNull() }
         ?: invalidLibraryResponse()
-    val rows = reservationRows(html, "Dashboard.prenotazioni.")
+    val rows = reservationRows(requireLibraryHtml(dto), "Dashboard.prenotazioni.")
     val bookings = rows.map { row ->
         val cancel = row.all().firstNotNullOfOrNull { inlineArguments(it, "Dashboard.prenotazioni.cancella", 1) }
         val id = cancel?.single()?.textOrNull()

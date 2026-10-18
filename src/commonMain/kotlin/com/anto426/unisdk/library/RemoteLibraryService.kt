@@ -165,7 +165,10 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
     }
 
     override suspend fun loadBookingContext(session: LibrarySession): LibraryBookingContext = withConnection(session, true) {
-        libraryBookingContext(rpc("A", "a190", listOf(JsonPrimitive("pre"), JsonObject(emptyMap()))).dto(), session)
+        val snapshot = rpc("A", "a190", listOf(JsonPrimitive("pre"), JsonObject(emptyMap()))).dto()
+        val parameters = libraryBookingFormParameters(snapshot)
+        val form = if (parameters == null) snapshot else rpc("A", "a190", listOf(JsonPrimitive("pre"), parameters)).dto()
+        libraryBookingContext(snapshot, session, form)
     }
 
     override suspend fun loadResourceSelection(session: LibrarySession, context: LibraryBookingContext, typeId: String): LibraryResourceSelection = withConnection(session, true) {
@@ -273,7 +276,12 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
               trustedUrl(response.call.request.url.toString())
               if (response.status.value in listOf(301, 302, 303, 307, 308)) {
                 val location = response.headers[HttpHeaders.Location] ?: invalidLibraryResponse()
-                next = trustedUrl(URLBuilder(Url(next)).apply { takeFrom(location) }.buildString())
+                next = trustedUrl(URLBuilder(Url(next)).apply {
+                    // A redirect replaces the previous query; CAS rejects inherited submit parameters.
+                    val target = location.trim()
+                    if (target.isNotEmpty() && !target.startsWith("#")) encodedParameters.clear()
+                    takeFrom(target)
+                }.buildString())
                 if (post && response.status.value in listOf(307, 308))
                     throw UniSdkException(UniSdkErrorCode.LIBRARY_REQUEST_FAILED)
                 post = false
