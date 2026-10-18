@@ -18,7 +18,7 @@ class LibraryBookAction internal constructor(
 class LibraryBookRequestDraft internal constructor(
     val description: String,
     internal val owner: LibrarySession,
-    internal val config: kotlinx.serialization.json.JsonObject,
+    internal val action: LibraryBookAction,
 ) {
     internal var submitted = false
     override fun toString(): String = "LibraryBookRequestDraft([REDACTED])"

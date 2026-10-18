@@ -159,6 +159,11 @@ private fun reservationRows(html: LibraryHtml, handlerPrefix: String): List<Libr
         (page.textOrNull()?.toIntOrNull() ?: 0) > 1
     })
         throw UniSdkException(UniSdkErrorCode.LIBRARY_RESPONSE_INVALID)
+    if (handlerPrefix == "Dashboard.situazione.") {
+        val movements = html.elements.filter { node -> node.tag == "li" && node.hasClass("movimento") &&
+            generateSequence(node.parent) { it.parent }.any { it.hasClass("situazione") } }
+        if (movements.isNotEmpty()) return movements
+    }
     val tables = html.elements.filter { it.tag == "table" &&
         (it.all().any { n -> n.attr("onclick").orEmpty().contains(handlerPrefix) } ||
             it.all().any { n -> n.tag == "th" && Regex("prenot|risorsa|prestito|scadenza", RegexOption.IGNORE_CASE).containsMatchIn(n.text()) }) }
@@ -185,7 +190,9 @@ internal fun libraryMovements(dto: JsonObject, session: LibrarySession): List<Li
         val renew = row.all().firstNotNullOfOrNull { inlineArguments(it, "Dashboard.situazione.proroga", 3) ?: inlineArguments(it, "A.d191c", 3) }
         if (cancel != null && renew != null && cancel != renew) invalidLibraryResponse()
         val args = cancel ?: renew ?: emptyList()
-        LibraryBookMovement(args.firstOrNull()?.textOrNull(), row.text(), cancel != null, renew != null, session, args)
+        val id = args.firstOrNull()?.textOrNull() ?: row.all().firstOrNull { it.hasClass("id-movimento") }
+            ?.all()?.firstOrNull { it.tag == "span" }?.text()?.takeIf { it.isNotBlank() }
+        LibraryBookMovement(id, row.text(), cancel != null, renew != null, session, args)
     }
 }
 
@@ -245,14 +252,31 @@ internal fun libraryCalendar(source: String, session: LibrarySession, user: Stri
     if (html.elements.any { it.tag == "form" && it.attr("action").orEmpty().contains("/cas/login") })
         throw UniSdkException(UniSdkErrorCode.LIBRARY_SESSION_EXPIRED)
     val token = Any()
+    // Sebina writes the date only in the first row of each day; later time bands
+    // have an empty first cell rather than a rowspan. Keep that date in each slot.
+    val rowDescriptions = mutableMapOf<LibraryHtml.Element, String>()
+    val tableDates = mutableMapOf<LibraryHtml.Element, String>()
+    val datePattern = Regex("^(?:[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}|[0-9]{4}-[0-9]{2}-[0-9]{2})$")
+    for (row in html.elements.filter { it.tag == "tr" }) {
+        val table = row.nearest("table") ?: continue
+        val first = row.children.firstOrNull { it.tag == "td" || it.tag == "th" } ?: continue
+        val text = first.text()
+        when {
+            datePattern.matches(text) -> tableDates[table] = text
+            text.isNotBlank() -> tableDates.remove(table)
+        }
+        rowDescriptions[row] = if (text.isBlank() && tableDates[table] != null)
+            "${tableDates.getValue(table)} ${row.text()}" else row.text()
+    }
     val selects = html.elements.filter { it.tag == "select" && it.attr("data-id") != null }
     val slots = selects.flatMap { select ->
         val field = select.attr("data-id")!!.takeIf { it.isNotBlank() } ?: invalidLibraryResponse()
         val row = select.nearest("tr", "li") ?: select.parent ?: select
         val device = row.all().firstOrNull { it.tag == "input" && it.attr("data-id1") == field && it.attr("type") == "text" }
             ?.attr("data-id1")
-        if (select.attrs.containsKey("disabled")) emptyList() else options(select).map { option ->
-            LibrarySlot(option.label, row.text(), device != null, field, option.id, device, token)
+        if (select.attrs.containsKey("disabled")) emptyList() else options(select)
+            .filter { it.id != "-1" && it.label.isNotBlank() }.map { option ->
+            LibrarySlot(option.label, rowDescriptions[row] ?: row.text(), device != null, field, option.id, device, token)
         }
     }
     if (selects.isEmpty() && html.elements.none { it.attr("id") == "calendario" || it.hasClass("calendario") || it.hasClass("dataTables_empty") })

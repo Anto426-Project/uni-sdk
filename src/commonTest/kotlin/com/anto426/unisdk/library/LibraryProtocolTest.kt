@@ -84,12 +84,49 @@ class LibraryProtocolTest {
         assertTrue(context.bookings.single().canCancel)
     }
 
+    @Test fun liveCalendarPlaceholdersAreExcludedAndAfternoonBandsKeepTheirDate() {
+        // Structure verified on the authenticated Pesche consultation calendar.
+        val calendar = libraryCalendar("""<div id="calendario"><table>
+            <tr><th>Data</th><th>Fascia</th><th>Posti</th><th>Disponibili</th><th>N.Posti</th></tr>
+            <tr><td>19/10/2026</td><td>08:30 - 13:00</td><td>8</td><td>8</td><td>
+              <select data-id="0"><option value="-1">&nbsp;</option><option value="1">1</option></select></td></tr>
+            <tr><td></td><td>14:00 - 17:00</td><td>8</td><td>8</td><td>
+              <select data-id="1"><option value="-1">&nbsp;</option><option value="1">1</option></select></td></tr>
+            <tr><td>20/10/2026</td><td>08:30 - 13:00</td><td>8</td><td>8</td><td>
+              <select data-id="2"><option value="-1">&nbsp;</option><option value="1">1</option></select></td></tr>
+            </table><table><tr><td></td><td>14:00 - 17:00</td><td>
+              <select data-id="3"><option value="1">1</option></select></td></tr></table></div>""",
+            LibrarySession(), "user", "resource")
+        assertEquals(listOf("0", "1", "2", "3"), calendar.slots.map { it.field })
+        assertTrue(calendar.slots.all { it.value == "1" && it.label == "1" })
+        assertTrue(calendar.slots[1].description.startsWith("19/10/2026 14:00"))
+        assertTrue(calendar.slots[2].description.startsWith("20/10/2026"))
+        assertFalse(calendar.slots[3].description.contains("20/10/2026"))
+    }
+
     @Test fun unknownListsFailInsteadOfErasingCachedBookings() {
         assertFailsWith<UniSdkException> {
             libraryMovements(buildJsonObject { put("html", "<div id='dashboard'>Unexpected maintenance page</div>") }, LibrarySession())
         }
         val empty = libraryMovements(buildJsonObject { put("html", "<table><tr><td class='dataTables_empty'>Nessun movimento</td></tr></table>") }, LibrarySession())
         assertTrue(empty.isEmpty())
+    }
+
+    @Test fun liveMovementListsReadCancelableAndReadOnlyEntriesWithinThePersonalPanel() {
+        val movements = libraryMovements(buildJsonObject { put("html", """<div class="situazione"><h2>In corso</h2>
+            <detail class="sezione daritirare"><summary>Documenti richiesti disponibili</summary><ul class="dashboard-list">
+            <li class="biblioteca">Biblioteca Pesche</li><li class="movimento"><h3>Libro richiesto</h3>
+            <aside><p class="codice-movimento">Richiesta di prestito</p><p class="stato">Da ritirare entro il <span>22/10/2026</span></p>
+            <a class="aside-btn cancella" onclick="Dashboard.situazione.cancella('movement-1','MOLBA','RPE');return false;">Cancella</a>
+            <p class="id-movimento">Id. Movimento <span>movement-1</span></p></aside></li>
+            <li class="movimento"><h3>Libro in consultazione</h3><p class="id-movimento">Id. Movimento <span>movement-2</span></p></li>
+            </ul></detail></div><ul><li class="movimento">Fuori dal pannello</li></ul>""") }, LibrarySession())
+        assertEquals(listOf("movement-1", "movement-2"), movements.map { it.id })
+        assertTrue(movements.first().canCancel)
+        assertFalse(movements.last().canCancel)
+        assertFalse(movements.any { it.canRenew })
+        assertEquals(listOf("movement-1", "MOLBA", "RPE"), movements.first().arguments.map { it.textOrNull() })
+        assertTrue(movements.first().description.contains("22/10/2026"))
     }
 
     @Test fun explicitEmptyMessagesAreScopedToTheRequestedPersonalList() {

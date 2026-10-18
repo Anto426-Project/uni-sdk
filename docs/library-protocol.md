@@ -4,7 +4,7 @@
 
 Il client predefinito usa la **stessa factory di piattaforma** `createDefaultBackendHttpClient` del backend, senza duplicare TLS, cookie e timeout. La factory mantiene il comportamento esistente per gli altri servizi; il modulo biblioteca richiede soltanto `followRedirects = false` per validare i redirect CAS prima di seguirli. L'origine è definita nel catalogo comune `ApiConfig.libraryBase`.
 
-**Stato: sperimentale.** Il protocollo anonimo è verificato su risposte reali del 18 ottobre 2026. Login, calendari personali e scritture sono implementati dal contratto del client ufficiale e verificati con un server simulato; non sono stati collaudati con un account reale. Una modifica ai form o al protocollo Sebina può richiedere un aggiornamento dell'adattatore.
+**Stato: sperimentale.** Il protocollo anonimo è verificato su risposte reali del 18 ottobre 2026. Nella stessa data sono state confrontate nel browser autenticato le strutture dei movimenti, dei moduli e del calendario di Pesche. Il login nativo sul dispositivo continua a richiedere verifica: il browser accede, mentre la richiesta CAS dell'app va in timeout con le stesse credenziali. I test HTTP dell'SDK usano un server simulato. Una modifica ai form o al protocollo Sebina può richiedere un aggiornamento dell'adattatore.
 
 ## Operazioni distinte
 
@@ -51,16 +51,16 @@ Per i libri:
 ```kotlin
 val book = library.loadBook(session, documentId)
 // L'utente sceglie un'azione offerta da book.actions per una specifica copia.
-val draft = library.prepareBookRequest(session, selectedAction)
+val draft = library.prepareBookRequest(session, selectedAction) // solo locale, nessuna scrittura
 // Mostrare draft.description prima della conferma dell'utente.
-val submission = library.confirmBookRequest(session, draft, note)
+val submission = library.confirmBookRequest(session, draft) // note attualmente non supportate
 // submission.requiresVerification è sempre true nella prima implementazione.
 // L'app deve rileggere loadBookMovements e verificare la richiesta registrata;
 // una risposta HTML alla scrittura da sola non viene dichiarata una conferma.
 val movements = library.loadBookMovements(session)
 ```
 
-Le risposte HTML arbitrarie di `d101` non forniscono ancora un esito strutturato validato su un account reale. `LibraryBookSubmission` rappresenta quindi un invio da verificare, senza un flag di successo. Per le risorse, invece, il client ufficiale riconosce esplicitamente `d197d == 1` come conferma. Una risposta falsa alla cancellazione è un errore `LIBRARY_BOOKING_REJECTED`.
+`S.d101K` può registrare immediatamente la richiesta oppure restituire un modulo che richiede `S.d101`: entrambi vengono chiamati soltanto da `confirmBookRequest`, dopo la conferma dell'utente. La preparazione è locale. Le note devono essere vuote perché il percorso immediato non le accetta. Le risposte HTML non forniscono un esito strutturato verificabile: `LibraryBookSubmission` rappresenta un invio da controllare nei movimenti, senza un flag di successo. Per le risorse il client ufficiale riconosce esplicitamente `d197d == 1` come conferma. Una risposta falsa alla cancellazione è un errore `LIBRARY_BOOKING_REJECTED`.
 
 ## Sessioni, concorrenza e ritentativi
 
@@ -79,7 +79,7 @@ Un `clientFactory` personalizzato deve creare un **nuovo** client per ogni sessi
 I codici `UniSdkErrorCode.LIBRARY_*` seguono il catalogo stabile esistente. `sdkCall` mantiene le cancellazioni del chiamante e normalizza gli errori di rete. Non convertire `LIBRARY_RESPONSE_INVALID` in una lista vuota: il consumatore può conservare l'ultimo stato valido. Anche HTTP 200 può contenere la richiesta di login; viene riconosciuta e restituita come `LIBRARY_SESSION_EXPIRED`.
 
 - Login: sono necessari contesto `jglo`, ticket CAS freschi e verifica della pagina autenticata. I messaggi HTML non vengono interpretati come prova di credenziali errate; l'errore è `LIBRARY_LOGIN_UNVERIFIED` quando il successo non è verificabile.
-- Liste personali/calendario: parser conservativo derivato dai selettori e handler del client pubblico. Le forme HTML personali devono ancora essere confrontate con un account reale; strutture sconosciute falliscono esplicitamente.
+- Liste personali/calendario: supportati gli elenchi `li.movimento` osservati nel pannello autenticato e le tabelle precedenti. Il calendario esclude le opzioni vuote con valore `-1` e riporta la data anche nelle fasce successive dello stesso giorno; strutture sconosciute falliscono esplicitamente.
 - La paginazione delle liste personali non è ancora ricostruita. I controlli di pagina riconosciuti causano errore invece di restituire un elenco parziale. La paginazione del catalogo e del calendario è supportata.
 - Le azioni `S.d101K` sono supportate. Varianti per fascicoli, richieste via email, kit con campi aggiuntivi e prestito interbibliotecario non sono dichiarate supportate. Le azioni non comprese non vengono costruite dall'ISBN o indovinate.
 - La conferma dei libri restituisce un invio da verificare. Un rinnovo è confermato solo con il codice esplicito `bnu.0`; esiti non riconosciuti diventano `LIBRARY_BOOKING_UNVERIFIED`.

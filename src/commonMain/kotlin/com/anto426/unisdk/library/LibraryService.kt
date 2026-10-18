@@ -7,7 +7,9 @@ interface LibraryService {
     suspend fun openSession(credentials: UniCredentials): LibrarySession
     suspend fun searchBooks(session: LibrarySession, query: String, page: Int = 1): LibrarySearchPage
     suspend fun loadBook(session: LibrarySession, id: String): LibraryBook
+    /** Creates a local draft. No loan request is sent before [confirmBookRequest]. */
     suspend fun prepareBookRequest(session: LibrarySession, action: LibraryBookAction): LibraryBookRequestDraft
+    /** One-shot submission. Notes are currently unsupported and must be empty. */
     suspend fun confirmBookRequest(session: LibrarySession, draft: LibraryBookRequestDraft, note: String = ""): LibraryBookSubmission
     suspend fun loadBookMovements(session: LibrarySession): List<LibraryBookMovement>
     suspend fun cancelBookRequest(session: LibrarySession, movement: LibraryBookMovement)

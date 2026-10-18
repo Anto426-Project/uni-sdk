@@ -82,8 +82,15 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
             ?: throw UniSdkException(UniSdkErrorCode.LIBRARY_LOGIN_UNVERIFIED)
         fields["lt"] = token("_flowExecutionId")
         fields["execution"] = token("_execution")
-        trustedUrl(fields["service"] ?: invalidLibraryResponse())
-        trustedUrl(fields["error-service"] ?: invalidLibraryResponse())
+        val serviceUrl = trustedUrl(fields["service"] ?: invalidLibraryResponse())
+        val errorUrl = trustedUrl(fields["error-service"] ?: invalidLibraryResponse())
+        // Match AUTENTICAZIONE.login without requesting a persistent login cookie.
+        if (html.field("ricordami") != null) fields["service"] = URLBuilder(Url(serviceUrl)).apply {
+            parameters["ricordami"] = "false"
+        }.buildString()
+        if (form.attr("name") == "myLoginFormDialog") fields["error-service"] = URLBuilder(Url(errorUrl)).apply {
+            parameters["d"] = "350"
+        }.buildString()
         fields["username"] = credentials.username
         fields["password"] = credentials.password
         request(action, fields.entries.joinToString("&") { (key, value) -> "${key.encodeURLParameter()}=${value.encodeURLParameter()}" }, ContentType.Application.FormUrlEncoded, loginTimeout = true)
@@ -121,24 +128,29 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
 
     override suspend fun prepareBookRequest(session: LibrarySession, action: LibraryBookAction): LibraryBookRequestDraft = withConnection(session, true) {
         owned(action.owner, session)
-        val dto = rpc("S", "d101K", action.arguments).dto()
-        val config = dto["data"]?.textOrNull()?.let { Json.parseToJsonElement(it) as? JsonObject } ?: invalidLibraryResponse()
-        listOf("polobiblio", "tipoMovi", "inv", "idn", "nat", "flRichiestaAllKit").forEach {
-            if (it !in config || config[it] == JsonNull) invalidLibraryResponse()
-        }
-        if (config["consultazionemail"] != null || config["tipoMoviOri"] == JsonPrimitive("RPIA"))
-            throw UniSdkException(UniSdkErrorCode.LIBRARY_SERVICE_UNAVAILABLE)
-        LibraryBookRequestDraft(requireLibraryHtml(dto).root.text(), session, config)
+        // d101K may immediately register the loan request without a confirmation form.
+        // Preparing a draft must stay local; call it only after explicit confirmation.
+        LibraryBookRequestDraft("${action.label} (${action.libraryCode})", session, action)
     }
 
     override suspend fun confirmBookRequest(session: LibrarySession, draft: LibraryBookRequestDraft, note: String): LibraryBookSubmission = withConnection(session, true) {
         owned(draft.owner, session)
-        require(!draft.submitted && note.length <= 3000) { UniSdkErrorCode.LIBRARY_ACTION_INVALID.value }
-        val config = draft.config
+        // The immediate d101K route has no note parameter. Reject before any write
+        // rather than silently lose a note or send a second request to attach it.
+        require(!draft.submitted && note.isEmpty()) { UniSdkErrorCode.LIBRARY_ACTION_INVALID.value }
         // Consume before sending: a timeout or cancellation must not silently duplicate a request.
         draft.submitted = true
-        val dto = rpc("S", "d101", listOf(config.getValue("polobiblio"), config.getValue("tipoMovi"), config.getValue("inv"),
-            config.getValue("idn"), config.getValue("nat"), JsonPrimitive(true), JsonPrimitive(note), config.getValue("flRichiestaAllKit"))).dto()
+        val initial = rpc("S", "d101K", draft.action.arguments).dto()
+        val dto = if (!initial["html"]?.textOrNull().isNullOrBlank() && initial["data"]?.textOrNull() != null) {
+            val config = initial["data"]?.textOrNull()?.let { Json.parseToJsonElement(it) as? JsonObject } ?: invalidLibraryResponse()
+            listOf("polobiblio", "tipoMovi", "inv", "idn", "nat", "flRichiestaAllKit").forEach {
+                if (it !in config || config[it] == JsonNull) invalidLibraryResponse()
+            }
+            if (config["consultazionemail"] != null || config["tipoMoviOri"] == JsonPrimitive("RPIA"))
+                throw UniSdkException(UniSdkErrorCode.LIBRARY_SERVICE_UNAVAILABLE)
+            rpc("S", "d101", listOf(config.getValue("polobiblio"), config.getValue("tipoMovi"), config.getValue("inv"),
+                config.getValue("idn"), config.getValue("nat"), JsonPrimitive(true), JsonPrimitive(""), config.getValue("flRichiestaAllKit"))).dto()
+        } else initial
         val description = dto["data"]?.textOrNull()?.let { LibraryHtml(it).root.text() }
             ?: dto["html"]?.textOrNull()?.let { LibraryHtml(it).root.text() } ?: invalidLibraryResponse()
         // R.a101 displays arbitrary server HTML; without an authenticated success fixture we do

@@ -20,11 +20,12 @@ class LibraryHttpTest {
     private val origin = "https://opac.regione.molise.it"
     private val home = """<script>SebinaYou.jGlo = {"sysb":"universita","ifo":42};
         urlTicket = 'https://opac.regione.molise.it/cas/login?get-lt=true';</script>"""
-    private val dialog = """<form action="https://opac.regione.molise.it/cas/login?submit=LOGIN">
+    private val dialog = """<form name="myLoginFormDialog" action="https://opac.regione.molise.it/cas/login?submit=LOGIN">
         <input type="hidden" name="execution"><input type="hidden" name="lt">
         <input type="hidden" name="service" value="$origin/SebinaOpac/.s?tipoAut=CAS">
         <input type="hidden" name="error-service" value="$origin/SebinaOpac/.do?sysb=universita">
-        <input type="hidden" name="TypeName" value="OPAC"><input type="hidden" name="_eventId" value="submit"></form>"""
+        <input type="hidden" name="TypeName" value="OPAC"><input type="checkbox" id="ricordami">
+        <input type="hidden" name="_eventId" value="submit"></form>"""
     private val panel = """<div id="dashboard"><select id="tpRisorsa" onchange="Dashboard.prenotazioni.risorse(this,'user-1')">
         <option value="study">Sala studio</option><option value="pickup">Ritiro libri</option></select>
         <table><tr><th>Risorsa</th></tr><tr><td>Sala Pesche</td><td><a onclick="Dashboard.prenotazioni.cancella('reservation-1')">Annulla</a></td></tr></table></div>"""
@@ -100,6 +101,9 @@ class LibraryHttpTest {
                         assertEquals("fresh-exec", values["execution"])
                         assertEquals("student", values["username"])
                         assertEquals("p&àss", values["password"])
+                        assertEquals("false", Url(values["service"]!!).parameters["ricordami"])
+                        assertEquals("350", Url(values["error-service"]!!).parameters["d"])
+                        assertFalse(values.contains("ricordami"))
                         logged = true
                         respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/SebinaOpac/.s?tipoAut=CAS&ticket=ST-test"))
                     }
@@ -370,6 +374,45 @@ class LibraryHttpTest {
         val submission = service.confirmBookRequest(session, draft)
         assertTrue(submission.requiresVerification)
         assertEquals("Risposta del portale", submission.description)
+        assertFailsWith<UniSdkArgumentException> { service.confirmBookRequest(session, draft) }
+        assertEquals(1, writes)
+        service.close()
+    }
+
+    @Test fun preparationIsLocalAndImmediateBookRequestsAreSentOnlyAfterConfirmation() = runTest {
+        var writes = 0
+        val service = authenticatedService { request, _ ->
+            assertTrue(request.url.encodedPath.endsWith("S.d101K.dwr"))
+            writes++
+            buildJsonObject { put("data", "<p>Richiesta inviata. Prenotare il ritiro.</p>"); put("html", JsonNull); put("script", "mustNotRun()") }
+        }
+        val session = service.openSession(UniCredentials("student", "password"))
+        val action = LibraryBookAction("Richiesta", "MOLBA", "RPE", session,
+            listOf(JsonPrimitive("MOLBA"), JsonPrimitive("RPE"), JsonPrimitive("copy  1"), JsonPrimitive(false)))
+        val draft = service.prepareBookRequest(session, action)
+        assertEquals(0, writes)
+        assertFailsWith<UniSdkArgumentException> { service.confirmBookRequest(session, draft, "Unsupported note") }
+        assertEquals(0, writes)
+        val submission = service.confirmBookRequest(session, draft)
+        assertEquals("Richiesta inviata. Prenotare il ritiro.", submission.description)
+        assertTrue(submission.requiresVerification)
+        assertFailsWith<UniSdkArgumentException> { service.confirmBookRequest(session, draft) }
+        assertEquals(1, writes)
+        service.close()
+    }
+
+    @Test fun ambiguousImmediateBookRequestsConsumeTheDraftBeforeAnyRetry() = runTest {
+        var writes = 0
+        val service = authenticatedService { request, _ ->
+            assertTrue(request.url.encodedPath.endsWith("S.d101K.dwr"))
+            writes++
+            throw HttpRequestTimeoutException(request)
+        }
+        val session = service.openSession(UniCredentials("student", "password"))
+        val action = LibraryBookAction("Richiesta", "MOLBA", "RPE", session,
+            listOf(JsonPrimitive("MOLBA"), JsonPrimitive("RPE"), JsonPrimitive("copy  1"), JsonPrimitive(false)))
+        val draft = service.prepareBookRequest(session, action)
+        assertEquals(UniSdkErrorCode.NETWORK_TIMEOUT, assertFailsWith<UniSdkException> { service.confirmBookRequest(session, draft) }.errorCode)
         assertFailsWith<UniSdkArgumentException> { service.confirmBookRequest(session, draft) }
         assertEquals(1, writes)
         service.close()
