@@ -299,7 +299,7 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
     }
 
     private fun extractContext(html: String): JsonObject {
-        val context = Regex("SebinaYou\\.jGlo\\s*=\\s*(\\{[^\\r\\n]+});").find(html)?.groupValues?.get(1)
+        val context = Regex("SebinaYou\\.jGlo\\s*=\\s*(\\{[^\\r\\n]+\\});").find(html)?.groupValues?.get(1)
             ?.let { Json.parseToJsonElement(it) as? JsonObject } ?: invalidLibraryResponse()
         if (context["sysb"] != JsonPrimitive("universita") || context["ifo"] == null) invalidLibraryResponse()
         return context
