@@ -1,6 +1,6 @@
 # Biblioteca BiblioUniMol
 
-`com.anto426.unisdk.library.RemoteLibraryService` è un adattatore Kotlin Multiplatform per il portale SebinaYOU del Molise. Usa Ktor su Android, desktop e iOS; non ha dipendenze UI e non esegue il JavaScript ricevuto dal server.
+`com.anto426.unisdk.library.RemoteLibraryService` è un adattatore Kotlin Multiplatform per il portale SebinaYOU del Molise. Usa Ktor su Android e iOS; non ha dipendenze UI e non esegue il JavaScript ricevuto dal server.
 
 Il client predefinito usa la **stessa factory di piattaforma** `createDefaultBackendHttpClient` del backend, senza duplicare TLS, cookie e timeout. La factory mantiene il comportamento esistente per gli altri servizi; il modulo biblioteca richiede soltanto `followRedirects = false` per validare i redirect CAS prima di seguirli. L'origine è definita nel catalogo comune `ApiConfig.libraryBase`.
 
@@ -97,11 +97,11 @@ Contratti primari: [interfaccia A](https://opac.regione.molise.it/SebinaOpac/dwr
 `LibraryProtocolTest` decodifica tre risposte anonime reali e verifica anche rifiuto di script, serializzazione e strutture sconosciute. `LibraryHttpTest` verifica il contratto HTTP usando MockEngine; le risposte personali simulate sono dichiarate come tali nei test.
 
 ```powershell
-./gradlew.bat :desktopTest :testAndroidHostTest :compileCommonMainKotlinMetadata
+./gradlew.bat :testAndroidHostTest :compileCommonMainKotlinMetadata
 
 # Controllo facoltativo sul sito reale: solo letture anonime, nessuna prenotazione.
 $env:UNISDK_LIBRARY_LIVE_SMOKE = '1'
-./gradlew.bat :desktopTest --tests '*LibraryLiveSmokeTest'
+./gradlew.bat :testAndroidHostTest --tests '*LibraryLiveSmokeTest'
 Remove-Item Env:UNISDK_LIBRARY_LIVE_SMOKE
 ```
 

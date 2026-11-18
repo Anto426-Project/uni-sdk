@@ -116,7 +116,7 @@ should add localized handling for the new stable codes.
 
 ## Verification and remaining limits
 
-The Android host and desktop test suites cover the challenge/envelope flow,
+The Android host test suite covers the challenge/envelope flow,
 native provider binding, malformed/required attestation, multi-career selection,
 all thirteen proxy routes, direct offers, response unwrapping, booking states,
 safe cancellation, taxes parsing, HTTP-200 errors, outages and cancellation.

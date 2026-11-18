@@ -13,7 +13,7 @@ Login/registration, backend errors and academic routing follow the official UniM
 for service IDs, attestation integration and validation limits.
 
 ## Platforms
-- Android (JVM 21 / Min SDK 24)
+- Android (JVM 21 / Min SDK 29)
 - iOS (Arm64, Simulator Arm64)
 
 Bug reports use public GitHub issue drafts via `ProjectInfo.bugReportUrl()`; the SDK does not upload reports or logs.
@@ -21,7 +21,9 @@ Bug reports use public GitHub issue drafts via `ProjectInfo.bugReportUrl()`; the
 ## Build indipendente e consumo dei binari
 
 Questo repository compila e pubblica lo SDK autonomamente; UniApp non include i suoi sorgenti.
-La toolchain richiede JDK 21, Gradle 9.7.1, Kotlin 2.4.20 e AGP 9.4.0 (Android API 37).
+La toolchain usa il Gradle Wrapper del repository e richiede JDK 21, Kotlin 2.4.21 e AGP 9.5.1 (Android API 37).
+Ktor 3.6.1, Serialization 1.13.0, Coroutines 1.11.0 e Datetime 0.8.0
+sono allineati al catalogo di UniApp.
 La versione Maven della pubblicazione è `2.0.<github.run_number>`, oppure il valore esplicito
 passato con `-PsdkVersion=<versione>`. Una Release già pubblicata non viene sovrascritta.
 

@@ -27,8 +27,8 @@ jobs:
         with:
           packages: 'platform-tools'
       - uses: gradle/actions/setup-gradle@v6.3.0
-      - name: Test Android and desktop, compile both iOS targets
-        run: ./gradlew --no-daemon --max-workers=2 testAndroidHostTest desktopTest compileKotlinIosArm64 compileKotlinIosSimulatorArm64
+      - name: Test Android and compile both iOS targets
+        run: ./gradlew --no-daemon --max-workers=2 testAndroidHostTest compileKotlinIosArm64 compileKotlinIosSimulatorArm64
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7.0.1
