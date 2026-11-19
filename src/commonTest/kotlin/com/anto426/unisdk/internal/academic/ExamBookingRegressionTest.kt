@@ -114,4 +114,18 @@ class ExamBookingRegressionTest {
             assertEquals(1, requests)
         } finally { client.close() }
     }
+
+    @Test
+    fun positiveNonZeroCodiceIsTreatedAsBookingAndCancellationFailure() {
+        val client = HttpClient(MockEngine { error("Unexpected request") })
+        try {
+            val backend = UniBackendEngine(client)
+            val failurePayload = buildJsonObject { put("codice", 1) }
+            val successPayload = buildJsonObject { put("codice", 0) }
+            assertFalse(backend.isBookingSuccessfulPayload(failurePayload, message = null))
+            assertTrue(backend.isBookingSuccessfulPayload(successPayload, message = null))
+            assertFalse(backend.isCancellationSuccessfulPayload(failurePayload, message = null))
+            assertTrue(backend.isCancellationSuccessfulPayload(successPayload, message = null))
+        } finally { client.close() }
+    }
 }

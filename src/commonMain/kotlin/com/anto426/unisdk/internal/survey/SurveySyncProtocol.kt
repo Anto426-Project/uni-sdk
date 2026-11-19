@@ -286,27 +286,36 @@ private fun UniBackendEngine.buildSurveyAnswerBody(answer: SurveyAnswerSubmissio
 }
 
 internal suspend fun UniBackendEngine.loadSurveyPayload(user: BackendUser): JsonElement? {
-    val syncPayload =
-        optionalRemoteValue { getSyncJson(user = user, serviceId = SyncServiceId.SURVEYS, params = JsonNull) }
-
     val matId = user.matId
+    var firstError: Throwable? = null
     val proxyListPayload =
         if (matId.isNullOrBlank()) {
             null
         } else {
-            optionalRemoteValue {
+            try {
                 getSurveyProxyJson(
                     user = user,
                     endpointTemplate = ApiConfig.surveyListProxyEndpoint,
                     queryParams = mapOf("matId" to matId),
                 )
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                if (error is UniSdkFailure && error.errorCode in setOf(
+                        UniSdkErrorCode.SESSION_INVALID,
+                        UniSdkErrorCode.PASSWORD_INVALID,
+                        UniSdkErrorCode.AUTH_INVALID_CREDENTIALS,
+                        UniSdkErrorCode.SESSION_EXPIRED_LOGIN_AGAIN,
+                    )) throw error
+                firstError = error
+                null
             }
         }
     val statusPayload =
         if (matId.isNullOrBlank()) {
             null
         } else {
-            optionalRemoteValue {
+            try {
                 getAcademicJson(
                     user = user,
                     endpointTemplate = ApiConfig.surveyStatusEndpoint,
@@ -318,10 +327,29 @@ internal suspend fun UniBackendEngine.loadSurveyPayload(user: BackendUser): Json
                             "fields" to "adsceId,statoLink",
                         ),
                 )
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                if (error is UniSdkFailure && error.errorCode in setOf(
+                        UniSdkErrorCode.SESSION_INVALID,
+                        UniSdkErrorCode.PASSWORD_INVALID,
+                        UniSdkErrorCode.AUTH_INVALID_CREDENTIALS,
+                        UniSdkErrorCode.SESSION_EXPIRED_LOGIN_AGAIN,
+                    )) throw error
+                if (firstError == null) firstError = error
+                null
             }
+        }
+    val syncPayload =
+        if (proxyListPayload == null) {
+            optionalRemoteValue { getSyncJson(user = user, serviceId = SyncServiceId.SURVEYS, params = JsonNull) }
+        } else {
+            null
         }
 
     if (syncPayload == null && proxyListPayload == null && statusPayload == null) {
+        val errorToThrow = firstError
+        if (errorToThrow != null) throw errorToThrow
         return null
     }
 
@@ -401,7 +429,10 @@ internal fun UniBackendEngine.extractSurveyCourses(
                     ?.trim()
                     ?.takeIf(String::isNotEmpty)
                     ?: return@mapIndexedNotNull null
-            val statusItem = statusByCourseId[courseId] ?: return@mapIndexedNotNull null
+            val statusItem = statusByCourseId[courseId]
+            if (statusByCourseId.isNotEmpty() && statusItem == null) {
+                return@mapIndexedNotNull null
+            }
 
             val title =
                 item.firstString(
@@ -424,14 +455,17 @@ internal fun UniBackendEngine.extractSurveyCourses(
                     ?: return@mapIndexedNotNull null
 
             val statoLink =
-                statusItem.firstInt("statoLink", "statusLink", "stato_link")
+                statusItem?.firstInt("statoLink", "statusLink", "stato_link")
                     ?: item.firstInt("statoLink", "statusLink", "stato_link")
             val compiled =
-                statusItem.firstBoolean("compiled", "compilato")
+                statusItem?.firstBoolean("compiled", "compilato")
                     ?: statoLink?.let { it == 1 }
+                    ?: item.firstBoolean("compiled", "compilato")
             val enabled =
-                statusItem.firstBoolean("enabled", "abilitato")
-                    ?: statoLink?.let { it != 0 } ?: false
+                statusItem?.firstBoolean("enabled", "abilitato")
+                    ?: statoLink?.let { it != 0 }
+                    ?: item.firstBoolean("enabled", "abilitato")
+                    ?: false
 
             SurveyCourse(
                 courseId = courseId,

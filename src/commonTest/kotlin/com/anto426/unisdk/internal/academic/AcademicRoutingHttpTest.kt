@@ -195,4 +195,44 @@ class AcademicRoutingHttpTest {
             assertFalse(taxes.installments.single().paid)
         } finally { client.close() }
     }
+
+    @Test
+    fun careerAndStudyPlanGracefullyDegradeWhenStudyPlanServiceFailsWithSyncError() = runTest {
+        val client = HttpClient(MockEngine { request ->
+            val id = Json.parseToJsonElement((request.body as TextContent).text).jsonObject.getValue("id_servizio").jsonPrimitive.int
+            when (id) {
+                1101 -> respond("""{"data":[{"mediaPonderata":"28.5","base110":"104.5","annoCorso":"2"}]}""", headers = headers)
+                1102 -> respond("""{"data":[{"adDes":"Programmazione","adsceId":"101","peso":9,"annoCorso":1,"stato":"S","esito":{"voto":29,"dataEsa":"2026-02-10"}}]}""", headers = headers)
+                1108, 1111 -> respond("""{"success":false,"message":"Piano di studi non presente"}""", headers = headers)
+                else -> error("Unexpected service id: $id")
+            }
+        })
+        try {
+            val engine = UniBackendEngine(client)
+            val career = engine.fetchCareer(user)
+            assertEquals("28.5", career.average)
+            assertEquals("9", career.cfu)
+            assertEquals(1, career.exams.size)
+
+            val studyPlan = engine.fetchStudyPlan(user)
+            assertEquals(1, studyPlan.courses.size)
+            assertEquals("Programmazione", studyPlan.courses.single().title)
+        } finally { client.close() }
+    }
+
+    @Test
+    fun surveyCompilationStatusUsesQueryParametersMatchingOfficialApp() = runTest {
+        val client = HttpClient(MockEngine { request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("sync.faufas.it", request.url.host)
+            assertEquals("/api/v1/surveys/status/", request.url.encodedPath)
+            assertEquals("22", request.url.parameters["matId"])
+            assertEquals("INF01", request.url.parameters["adCod"])
+            assertTrue(request.headers[HttpHeaders.Authorization]?.startsWith("Basic ") == true)
+            respond("""{"result":true}""", headers = headers)
+        })
+        try {
+            assertTrue(UniBackendEngine(client).fetchSurveyCompilationStatus(user, "INF01"))
+        } finally { client.close() }
+    }
 }

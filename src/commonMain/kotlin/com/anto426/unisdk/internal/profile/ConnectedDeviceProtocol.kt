@@ -68,8 +68,9 @@ private const val DEVICE_INFO_SYNC_DEBOUNCE_MILLIS = 1_500L
 private var lastDeviceInfoSyncAttemptEpochMillis: Long = 0L
 private var lastDeviceInfoSyncToken: String? = null
 
-internal fun JsonObject.isExplicitCurrentDevice(): Boolean =
+internal fun JsonObject.explicitCurrentDeviceVerdict(): Boolean? {
     firstBoolean(
+        "locale",
         "isCurrentDevice",
         "isCurrent",
         "currentDevice",
@@ -77,10 +78,20 @@ internal fun JsonObject.isExplicitCurrentDevice(): Boolean =
         "thisDevice",
         "attuale",
         "corrente",
-    ) == true ||
+    )?.let { return it }
+
+    val status =
         firstString("sessionStatus", "deviceStatus", "stato")
             ?.trim()
-            ?.lowercase() in setOf("current", "active-current", "corrente", "attuale")
+            ?.lowercase()
+    return when (status) {
+        "current", "active-current", "corrente", "attuale" -> true
+        else -> null
+    }
+}
+
+internal fun JsonObject.isExplicitCurrentDevice(): Boolean =
+    explicitCurrentDeviceVerdict() == true
 
 internal fun UniBackendEngine.isLikelyConnectedDeviceObject(item: JsonObject): Boolean {
     val sessionToken = item.firstString(
@@ -88,6 +99,8 @@ internal fun UniBackendEngine.isLikelyConnectedDeviceObject(item: JsonObject): B
         "sessionToken",
         "session_token",
         "logoutToken",
+        "device_id",
+        "deviceId",
     )
     val deviceIdentity = item.firstString(
         "model",
@@ -111,6 +124,7 @@ internal fun UniBackendEngine.isLikelyConnectedDeviceObject(item: JsonObject): B
     )
     val hasCurrentMarker = item.keys.any {
         it in setOf(
+            "locale",
             "isCurrentDevice",
             "isCurrent",
             "currentDevice",
@@ -166,9 +180,14 @@ internal suspend fun UniBackendEngine.updateDeviceInfoIfNeeded(user: BackendUser
     val deviceUid =
         currentDeviceAuthorizationUid()?.trim()?.takeIf { it.isNotBlank() }
             ?: "uniapp-device"
-    val model =
+    val rawModel =
         currentDeviceModelName()?.trim()?.takeIf { it.isNotBlank() }
             ?: "UniApp Device"
+    val manufacturer =
+        rawModel.substringBefore(' ').trim().takeIf { it.isNotBlank() && it != rawModel }
+            ?: "Android"
+    val model =
+        rawModel.removePrefix(manufacturer).trim().ifBlank { rawModel }
     val osLabel =
         currentOsVersionLabel()?.trim()?.takeIf { it.isNotBlank() } ?: "Android"
     val platform =
@@ -191,6 +210,8 @@ internal suspend fun UniBackendEngine.updateDeviceInfoIfNeeded(user: BackendUser
         put("platform", platform)
         put("osVersion", osLabel)
         put("model", model)
+        put("manufacturer", manufacturer)
+        put("isVirtual", false)
         put("appVersion", appVersion)
         put("cordovaVersion", appVersion)
         put("tokenNotifiche", notificationsToken)
@@ -349,27 +370,62 @@ internal suspend fun UniBackendEngine.performDeviceDisconnect(
     val localToken =
         user.token?.trim()?.takeIf { it.isNotBlank() }
             ?: throw UniSdkException(backendString(Res.string.backend_token_session_not_available))
+    val cleanedTarget = targetToken.trim()
+    val password = user.password?.trim()?.takeIf { it.isNotBlank() }
+    val isRemoteDeviceRevocation = cleanedTarget != localToken && password != null
+
     val payload = buildJsonObject {
-        // Legacy endpoint commonly consumes `token` as target session token.
-        put("token", targetToken)
-        put("logoutToken", targetToken)
-        put("tokenLogout", targetToken)
-        put("targetToken", targetToken)
-        put("localToken", localToken)
-        put("sessionToken", localToken)
-        user.password?.takeIf { it.isNotBlank() }?.let {
-            put("pass", it)
-            put("password", it)
+        if (isRemoteDeviceRevocation) {
+            put("token", localToken)
+            put("device_id", cleanedTarget)
+            put("pass", password)
+        } else {
+            put("token", cleanedTarget)
         }
     }
 
     val response = postJson(ApiConfig.logoutInfoEndpoint, payload)
+    if (isDisconnectResponseSuccessful(response)) {
+        return
+    }
+
+    if (isRemoteDeviceRevocation && response.statusCode != 401) {
+        val legacyPayload = buildJsonObject {
+            put("token", cleanedTarget)
+        }
+        val legacyResponse = postJson(ApiConfig.logoutInfoEndpoint, legacyPayload)
+        if (isDisconnectResponseSuccessful(legacyResponse)) {
+            return
+        }
+        legacyResponse.backendFailure(UniSdkErrorCode.DEVICE_OPERATION_FAILED)?.let { throw it }
+    }
+
+    response.backendFailure(UniSdkErrorCode.DEVICE_OPERATION_FAILED)?.let { throw it }
+    throw UniSdkException(UniSdkErrorCode.DEVICE_OPERATION_FAILED, httpStatus = response.statusCode)
+}
+
+internal fun isDisconnectResponseSuccessful(
+    response: UniBackendEngine.HttpJsonResponse,
+): Boolean {
+    if (response.statusCode !in 200..299) {
+        return false
+    }
+    if (response.backendFailure(UniSdkErrorCode.DEVICE_OPERATION_FAILED) != null) {
+        return false
+    }
     val root = response.payload as? JsonObject
     val status = root?.firstString("esito", "status", "result")?.trim()?.lowercase()
-    val success =
-        status == null || status == "ok" || status == "success" || status == "1"
-
-    if (response.statusCode !in 200..299 || !success) {
-        throw UniSdkException(UniSdkErrorCode.DEVICE_OPERATION_FAILED)
+    if (status != null && status !in setOf("ok", "success", "1", "true")) {
+        return false
     }
+    val rawLower = response.rawBody?.trim()?.lowercase().orEmpty()
+    if (rawLower.contains("non è associato") ||
+        rawLower.contains("non e associato") ||
+        rawLower.contains("bad request") ||
+        rawLower.contains("non valida") ||
+        rawLower.startsWith("error")
+    ) {
+        return false
+    }
+    return true
 }

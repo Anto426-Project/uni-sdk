@@ -91,4 +91,52 @@ class BackendErrorProtocolTest {
             assertEquals(UniSdkErrorCode.PASSWORD_INVALID, error.errorCode)
         } finally { client.close() }
     }
+
+    @Test
+    fun optionalEnrichmentDoesNotCrashParentFeatureOnNonAuthSyncErrors() = runTest {
+        assertNull(optionalRemoteValue<String> { throw UniSdkException(UniSdkErrorCode.SYNC_ERROR) })
+        assertNull(optionalRemoteValue<String> { throw UniSdkException(UniSdkErrorCode.REMOTE_REQUEST_FAILED) })
+        assertNull(optionalRemoteValue<String> { throw kotlinx.io.IOException("network timeout") })
+
+        val userWithBadge = user.copy(
+            matricola = "001234",
+            badgeQrValue = "001234|ROSSI|Anna|Course",
+        )
+        val client = HttpClient(MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/3_0/api/sincronizza.php" -> respond("""{"success":false,"message":"Servizio non disponibile"}""", headers = headers)
+                "/3_0/api/getSession.php" -> respond("Not Found", HttpStatusCode.NotFound, headers)
+                else -> error("Unexpected path: ${request.url.encodedPath}")
+            }
+        })
+        try {
+            val details = UniBackendEngine(client).fetchStudentDetails(userWithBadge)
+            assertEquals("001234", details.matricola)
+            assertEquals("001234|ROSSI|Anna|Course", details.badgeQrValue)
+        } finally { client.close() }
+    }
+
+    @Test
+    fun validateSessionStopsProbingGetSessionOn404AndFallsBackToAccounts() = runTest {
+        var getSessionCalls = 0
+        var syncCalls = 0
+        val client = HttpClient(MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/3_0/api/getSession.php" -> {
+                    getSessionCalls++
+                    respond("Not Found", HttpStatusCode.NotFound, headers)
+                }
+                "/3_0/api/sincronizza.php" -> {
+                    syncCalls++
+                    respond("""{"data":[{"token":"fixture","model":"Pixel"}]}""", headers = headers)
+                }
+                else -> error("Unexpected endpoint: ${request.url.encodedPath}")
+            }
+        })
+        try {
+            assertTrue(UniBackendEngine(client).validateSession(user))
+            assertEquals(1, getSessionCalls)
+            assertEquals(1, syncCalls)
+        } finally { client.close() }
+    }
 }

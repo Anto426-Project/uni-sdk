@@ -102,18 +102,46 @@ internal fun UniBackendEngine.parseUniversityNews(
             normalizeNewsText(item.firstString("title", "titolo", "newsTitle"))
                 ?: normalizeNewsText(item.firstString("messaggio", "message"))
                 ?: return@mapNotNull null
+        val rawContent = item.firstString("contenuto", "content", "messaggio", "message")
+        val rawDescription = item.firstString("descrizione", "description", "summary")
+        val directUrl = resolveNewsAttachmentUrl(item.firstString("link", "url"))
+        val extractedUploadUrl =
+            directUrl
+                ?: extractFirstRelativeUploadUrl(rawContent)
+                ?: extractFirstRelativeUploadUrl(rawDescription)
         UniversityNews(
             id = item.firstString("id", "newsId"),
             title = title,
-            summary = normalizeNewsText(item.firstString("descrizione", "description", "summary")),
-            content = normalizeNewsText(item.firstString("contenuto", "content", "messaggio", "message")),
+            summary = normalizeNewsText(rawDescription),
+            content = normalizeNewsText(rawContent),
             publishedAt = item.firstString("data", "date", "dataPubblicazione"),
             category = newsTypeLabel(item.firstString("tipo", "type", "categoria", "newsType"))
                 ?: newsTypeLabel(item.firstString("__newsSourceType"))
                 ?: item.firstString("tipo", "type", "categoria", "newsType"),
-            sourceUrl = item.firstString("link", "url"),
+            sourceUrl = extractedUploadUrl,
         )
     }.distinctBy { listOf(it.id, it.title, it.publishedAt).joinToString("|") }
+}
+
+private const val NEWS_UPLOADS_BASE_URL = "https://apistrapi.unimol.it/uploads/"
+
+private fun resolveNewsAttachmentUrl(raw: String?): String? {
+    val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    if (value.startsWith("/uploads/", ignoreCase = true)) {
+        return NEWS_UPLOADS_BASE_URL + value.removePrefix("/uploads/").removePrefix("/UPLOADS/")
+    }
+    return value
+}
+
+private fun extractFirstRelativeUploadUrl(html: String?): String? {
+    if (html.isNullOrBlank()) return null
+    val match =
+        Regex("""\b(?:href|src)\s*=\s*["'](/uploads/[^"'\s>]+)["']""", RegexOption.IGNORE_CASE)
+            .find(html)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?: return null
+    return resolveNewsAttachmentUrl(match)
 }
 
 private fun UniBackendEngine.extractContactObjects(payload: JsonElement?): List<JsonObject> {
@@ -166,7 +194,12 @@ private fun UniBackendEngine.extractContactObjects(payload: JsonElement?): List<
 
 internal suspend fun UniBackendEngine.loadNewsPayload(user: BackendUser): JsonElement? =
     coroutineScope {
-        val ateneoDeferred = async { loadNewsPayloadFromSync(user, SyncServiceId.NEWS) }
+        val primaryAteneo = loadNewsPayloadFromSync(user, SyncServiceId.NEWS)
+        val primaryItems = collectNewsObjects(primaryAteneo, "Ateneo")
+        if (primaryItems.isNotEmpty()) {
+            return@coroutineScope JsonArray(primaryItems)
+        }
+
         val departmentDeferred =
             async { loadNewsPayloadFromSync(user, SyncServiceId.NEWS_DEPARTMENT) }
         val courseDeferred =
@@ -186,7 +219,6 @@ internal suspend fun UniBackendEngine.loadNewsPayload(user: BackendUser): JsonEl
         val latestDeferred =
             async { loadNewsPayloadFromSync(user, SyncServiceId.LATEST_NEWS) }
 
-        val ateneo = ateneoDeferred.await()
         val department = departmentDeferred.await()
         val course = courseDeferred.await()
         val ateneoArchive = ateneoArchiveDeferred.await()
@@ -195,7 +227,7 @@ internal suspend fun UniBackendEngine.loadNewsPayload(user: BackendUser): JsonEl
         val latest = latestDeferred.await()
 
         val allNewsObjects =
-            (collectNewsObjects(ateneo, "Ateneo") +
+            (primaryItems +
                     collectNewsObjects(department, "Dipartimento") +
                     collectNewsObjects(course, "Corso di studi") +
                     collectNewsObjects(ateneoArchive, "Ateneo") +
@@ -241,7 +273,9 @@ private suspend fun UniBackendEngine.loadNewsPayloadFromSync(
     serviceId: Int,
 ): JsonElement? {
     return withTimeoutOrNull(8_000) {
-        runCatching { loadFeatureFromSyncWithNullParams(user, serviceId) }.getOrNull()
+        com.anto426.unisdk.internal.network.optionalRemoteValue {
+            loadFeatureFromSyncWithNullParams(user, serviceId)
+        }
     }
 }
 

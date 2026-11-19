@@ -31,32 +31,65 @@ private data class StudyPlanCandidateItem(
 internal suspend fun UniBackendEngine.loadStudyPlanSummaryPayload(
     user: BackendUser,
 ): JsonElement? {
+    var firstError: Throwable? = null
+    var librettoLoaded = false
     val librettoItems =
         user.matId
             ?.let { matId ->
-                loadOptionalAcademicFeature(
-                    user = user,
-                    endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
-                    pathParams = mapOf("matId" to matId),
-                )
+                try {
+                    getAcademicJson(
+                        endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
+                        user = user,
+                        pathParams = mapOf("matId" to matId),
+                    ).also { librettoLoaded = true }
+                } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                    throw cancellation
+                } catch (error: Throwable) {
+                    if (error is UniSdkFailure && error.errorCode in setOf(
+                            UniSdkErrorCode.SESSION_INVALID,
+                            UniSdkErrorCode.PASSWORD_INVALID,
+                            UniSdkErrorCode.AUTH_INVALID_CREDENTIALS,
+                            UniSdkErrorCode.SESSION_EXPIRED_LOGIN_AGAIN,
+                        )) throw error
+                    firstError = error
+                    null
+                }
             }
             ?.let { payload -> extractObjects(payload) }
             .orEmpty()
 
     val stuId = user.stuId
     if (stuId == null) {
+        if (!librettoLoaded && firstError != null) throw firstError
         return librettoItems.takeIf { it.isNotEmpty() }?.let { JsonArray(it) }
     }
 
     val plansPayload =
-        loadOptionalAcademicFeature(
-            user = user,
-            endpointTemplate = ApiConfig.studyPlanMetadataEndpoint,
-            pathParams = mapOf("stuId" to stuId),
-            queryParams = mapOf("order" to "-pianoId"),
-        )
-            ?: return librettoItems.takeIf { it.isNotEmpty() }?.let {
-                JsonArray(it)
+        try {
+            getAcademicJson(
+                endpointTemplate = ApiConfig.studyPlanMetadataEndpoint,
+                user = user,
+                pathParams = mapOf("stuId" to stuId),
+                queryParams = mapOf("order" to "-pianoId"),
+            )
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            if (error is UniSdkFailure && error.errorCode in setOf(
+                    UniSdkErrorCode.SESSION_INVALID,
+                    UniSdkErrorCode.PASSWORD_INVALID,
+                    UniSdkErrorCode.AUTH_INVALID_CREDENTIALS,
+                    UniSdkErrorCode.SESSION_EXPIRED_LOGIN_AGAIN,
+                )) throw error
+            if (firstError == null) firstError = error
+            null
+        }
+            ?: run {
+                val errorToThrow = firstError
+                if (!librettoLoaded && errorToThrow != null) throw errorToThrow
+                return librettoItems.takeIf { it.isNotEmpty() }?.let {
+                    JsonArray(it)
+                }
             }
 
     val plans = extractObjects(plansPayload)
@@ -101,19 +134,24 @@ internal suspend fun UniBackendEngine.loadStudyPlanSummaryPayload(
     return JsonArray(mergeStudyPlanItems(librettoItems, planItems))
 }
 
-internal fun selectPreferredStudyPlan(plans: List<JsonObject>): JsonObject? =
-    plans
-        .sortedByDescending { it.firstInt("id", "pianoId") ?: 0 }
-        .firstOrNull { plan ->
-            plan.firstString("statoPiano", "status", "stato")
-                ?.lowercase()
-                ?.let { status ->
+internal fun selectPreferredStudyPlan(plans: List<JsonObject>): JsonObject? {
+    val sorted = plans.sortedByDescending { it.firstInt("id", "pianoId") ?: 0 }
+    return sorted.firstOrNull { plan ->
+        val rawStatus =
+            plan.objectOrNull("stato")?.firstString("value", "description", "label")
+                ?: plan.firstString("statoPiano", "status", "stato")
+        rawStatus
+            ?.trim()
+            ?.lowercase()
+            ?.let { status ->
+                status == "a" ||
                     status.contains("approv") ||
-                        status.contains("attiv") ||
-                        status.contains("definit")
-                } == true
-        }
-        ?: plans.firstOrNull()
+                    status.contains("attiv") ||
+                    status.contains("definit")
+            } == true
+    }
+        ?: sorted.firstOrNull()
+}
 
 internal fun UniBackendEngine.extractStudyPlanActivityItems(
     planPayload: JsonElement?,

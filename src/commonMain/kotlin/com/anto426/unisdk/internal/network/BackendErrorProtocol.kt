@@ -75,18 +75,20 @@ internal fun HttpJsonResponse.requireBackendSuccess(
     if (payload == null || payload == JsonNull) throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = statusCode)
 }
 
-/** Optional enrichment may be absent, but cancellation and service/auth failures must escape. */
+/** Optional enrichment may be absent, but cancellation and explicit auth failures must escape. */
 internal inline fun <T> optionalRemoteValue(block: () -> T): T? = try {
     block()
 } catch (error: CancellationException) {
     throw error
-} catch (error: Exception) {
-    if (error is UniSdkFailure && error.errorCode !in setOf(
-            UniSdkErrorCode.RESPONSE_INVALID, UniSdkErrorCode.CONTENT_NOT_AVAILABLE,
-            UniSdkErrorCode.COURSE_SYLLABUS_NOT_AVAILABLE,
+} catch (error: Throwable) {
+    if (error is UniSdkFailure && error.errorCode in setOf(
+            UniSdkErrorCode.SESSION_INVALID,
+            UniSdkErrorCode.PASSWORD_INVALID,
+            UniSdkErrorCode.AUTH_INVALID_CREDENTIALS,
+            UniSdkErrorCode.SESSION_EXPIRED_LOGIN_AGAIN,
+            UniSdkErrorCode.AUTH_ATTESTATION_REQUIRED,
+            UniSdkErrorCode.AUTH_ATTESTATION_FAILED,
         )) throw error
-    if (error is kotlinx.io.IOException || error is HttpRequestTimeoutException ||
-        error is ConnectTimeoutException || error is SocketTimeoutException) throw error
     null
 }
 

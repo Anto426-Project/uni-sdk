@@ -249,17 +249,23 @@ internal suspend fun UniBackendEngine.validateSession(user: BackendUser): Boolea
     }
 
     val payloads = buildSessionPayloadCandidates(user)
-    payloads.forEach { payload ->
+    for (payload in payloads) {
         val response = postJson(ApiConfig.sessionEndpoint, payload)
         val failure = response.backendFailure(UniSdkErrorCode.REMOTE_REQUEST_FAILED)
         if (failure?.errorCode in setOf(UniSdkErrorCode.SESSION_INVALID, UniSdkErrorCode.PASSWORD_INVALID)) {
             return false
         }
         // Older deployments may not expose getSession; use the accounts check only then.
-        if (response.statusCode == 400 || response.statusCode == 404) return@forEach
-        failure?.let { throw it }
+        if (response.statusCode == 404) break
+        if (response.statusCode == 400) continue
+        if (failure != null) {
+            if (response.statusCode in 200..299 && failure.errorCode == UniSdkErrorCode.REMOTE_REQUEST_FAILED) {
+                continue
+            }
+            throw failure
+        }
 
-        val sessionPayload = response.payload ?: return@forEach
+        val sessionPayload = response.payload ?: continue
         if (extractProfileObject(sessionPayload) != null) {
             return true
         }

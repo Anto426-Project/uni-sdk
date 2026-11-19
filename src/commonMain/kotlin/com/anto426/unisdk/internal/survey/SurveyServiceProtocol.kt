@@ -72,8 +72,11 @@ internal suspend fun UniBackendEngine.fetchSurveyCompilationStatus(
         getSurveyProxyJson(
             user = user,
             endpointTemplate = ApiConfig.surveyCompilationStatusProxyEndpoint,
-            pathParams = mapOf("adCod" to normalizedAdCod),
-            queryParams = mapOf("matId" to matId),
+            queryParams =
+                mapOf(
+                    "matId" to matId,
+                    "adCod" to normalizedAdCod,
+                ),
         )
 
     return parseSurveyCompilationStatus(payload)

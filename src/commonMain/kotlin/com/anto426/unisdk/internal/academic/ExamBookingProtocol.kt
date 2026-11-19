@@ -242,8 +242,12 @@ internal fun UniBackendEngine.isBookingSuccessfulPayload(
         return explicitSuccess
     }
 
-    val explicitCode = root?.firstInt("codice", "code", "status")
-    if (explicitCode != null && explicitCode < 0) {
+    val explicitCode = root?.firstInt("codice", "code")
+    if (explicitCode != null && explicitCode != 0) {
+        return false
+    }
+    val explicitStatus = root?.firstInt("status")
+    if (explicitStatus != null && explicitStatus != 0 && explicitStatus !in 200..299) {
         return false
     }
 
@@ -283,8 +287,12 @@ internal fun UniBackendEngine.isCancellationSuccessfulPayload(
         return explicitSuccess
     }
 
-    val explicitCode = root?.firstInt("codice", "code", "status")
-    if (explicitCode != null && explicitCode < 0) {
+    val explicitCode = root?.firstInt("codice", "code")
+    if (explicitCode != null && explicitCode != 0) {
+        return false
+    }
+    val explicitStatus = root?.firstInt("status")
+    if (explicitStatus != null && explicitStatus != 0 && explicitStatus !in 200..299) {
         return false
     }
 

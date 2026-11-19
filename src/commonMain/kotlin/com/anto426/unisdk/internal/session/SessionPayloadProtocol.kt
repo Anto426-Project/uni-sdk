@@ -30,12 +30,22 @@ import kotlinx.serialization.json.put
 internal suspend fun UniBackendEngine.fetchAppSessionPayload(user: BackendUser): JsonElement? {
     val payloads = buildSessionPayloadCandidates(user)
     var fallbackPayload: JsonElement? = null
-    payloads.forEach { payload ->
+    for (payload in payloads) {
         val response = postJson(ApiConfig.sessionEndpoint, payload)
-        if (response.statusCode == 400 || response.statusCode == 404) return@forEach
-        response.requireBackendSuccess(com.anto426.unisdk.errors.UniSdkErrorCode.REMOTE_REQUEST_FAILED)
-        val sessionPayload = response.payload ?: return@forEach
-        if (isExplicitSessionInvalidPayload(sessionPayload)) return@forEach
+        if (response.statusCode == 404) break
+        if (response.statusCode == 400) continue
+        val failure = response.backendFailure(com.anto426.unisdk.errors.UniSdkErrorCode.REMOTE_REQUEST_FAILED)
+        if (failure != null) {
+            if (response.statusCode in 200..299 &&
+                failure.errorCode == com.anto426.unisdk.errors.UniSdkErrorCode.REMOTE_REQUEST_FAILED
+            ) {
+                continue
+            }
+            throw failure
+        }
+        val sessionPayload = response.payload ?: continue
+        if (sessionPayload == kotlinx.serialization.json.JsonNull) continue
+        if (isExplicitSessionInvalidPayload(sessionPayload)) continue
         if (extractProfileObject(sessionPayload) != null) return sessionPayload
         if (fallbackPayload == null) fallbackPayload = sessionPayload
     }

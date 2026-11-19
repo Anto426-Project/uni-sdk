@@ -53,7 +53,7 @@ internal object ApiConfig {
     const val syncProxyBase = "https://sync.faufas.it/api/v1"
     const val surveyListProxyEndpoint = "$syncProxyBase/surveys"
     const val surveyFirstPageProxyEndpoint = "$syncProxyBase/surveys/{courseId}"
-    const val surveyCompilationStatusProxyEndpoint = "$syncProxyBase/surveys/status/{adCod}"
+    const val surveyCompilationStatusProxyEndpoint = "$syncProxyBase/surveys/status/"
     const val surveySaveProxyEndpoint = "$syncProxyBase/surveys/save/{courseId}"
     const val notificationTokenProxyEndpoint = "$syncProxyBase/notificationToken"
 

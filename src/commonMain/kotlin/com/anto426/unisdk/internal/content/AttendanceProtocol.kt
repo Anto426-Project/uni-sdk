@@ -8,10 +8,12 @@ import com.anto426.unisdk.internal.engine.Res
 import com.anto426.unisdk.internal.engine.StringResource
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.engine.getString
+import com.anto426.unisdk.internal.network.backendFailure
 import com.anto426.unisdk.internal.network.extractObjects
 import com.anto426.unisdk.internal.network.firstBoolean
 import com.anto426.unisdk.internal.network.firstString
 import com.anto426.unisdk.internal.network.objectOrNull
+import com.anto426.unisdk.internal.network.optionalRemoteValue
 import com.anto426.unisdk.internal.network.parseJson
 import com.anto426.unisdk.internal.network.postJson
 import com.anto426.unisdk.internal.profile.todayIsoDate
@@ -89,9 +91,9 @@ internal fun validateAttendanceLocation(
         throw UniSdkArgumentException(UniSdkErrorCode.LOCATION_INVALID.value)
     }
 
-    val normalizedQrAccuracy = qrGeo.accuracyMeters.takeIf { it > 0.0 } ?: 0.0
+    val normalizedQrAccuracy = qrGeo.accuracyMeters.takeIf { it > 0.0 } ?: 50.0
     val normalizedDeviceAccuracy = deviceAccuracyMeters?.takeIf { it > 0.0 } ?: 0.0
-    val toleranceMeters = maxOf(25.0, normalizedQrAccuracy + normalizedDeviceAccuracy)
+    val toleranceMeters = maxOf(50.0, normalizedQrAccuracy + normalizedDeviceAccuracy)
     val distanceMeters =
         haversineMeters(
             lat1 = deviceLatitude,
@@ -300,9 +302,16 @@ internal suspend fun UniBackendEngine.loadAttendancePayload(user: BackendUser): 
     }
 
     val attendanceResponse =
-        runCatching { postJson(ApiConfig.attendanceEndpoint, payload) }.getOrNull()
+        optionalRemoteValue {
+            postJson(ApiConfig.attendanceEndpoint, payload).also { response ->
+                val failure = response.backendFailure(UniSdkErrorCode.REMOTE_REQUEST_FAILED)
+                if (failure?.errorCode in setOf(UniSdkErrorCode.SESSION_INVALID, UniSdkErrorCode.PASSWORD_INVALID)) {
+                    throw failure!!
+                }
+            }
+        }
     val locationResponse =
-        runCatching { postJson(ApiConfig.locationEndpoint, payload) }.getOrNull()
+        optionalRemoteValue { postJson(ApiConfig.locationEndpoint, payload) }
 
     if (attendanceResponse == null && locationResponse == null) {
         return null

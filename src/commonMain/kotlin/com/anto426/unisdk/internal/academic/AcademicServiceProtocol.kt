@@ -50,8 +50,8 @@ internal suspend fun UniBackendEngine.fetchCareer(user: BackendUser): Career {
             ?: optionalRemoteValue { extractAcquiredCfuFromStudyPlan(user) }
 
     val cfuTarget =
-        optionalRemoteValue { extractCfuTargetFromStudyPlan(user) }?.takeIf { it > 0 }
-            ?: optionalRemoteValue { extractCfuTarget(user) }
+        optionalRemoteValue { extractCfuTarget(user) }?.takeIf { it > 0 }
+            ?: optionalRemoteValue { extractCfuTargetFromStudyPlan(user) }
                 ?.takeIf { it > 0 }
 
     val cfuFromAverages =

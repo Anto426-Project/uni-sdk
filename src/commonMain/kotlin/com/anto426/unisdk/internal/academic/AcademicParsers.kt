@@ -130,6 +130,16 @@ internal suspend fun UniBackendEngine.extractCfuTarget(user: BackendUser): Int? 
         return explicitTotals.maxOrNull()
     }
 
+    val minCandidates =
+        items
+            .mapNotNull { item ->
+                item.firstInt("valoreMin", "minCfu")
+            }
+            .filter { it > 0 }
+    if (minCandidates.isNotEmpty()) {
+        return minCandidates.maxOrNull()
+    }
+
     val maxCandidates =
         items
             .mapNotNull { item ->
@@ -141,17 +151,7 @@ internal suspend fun UniBackendEngine.extractCfuTarget(user: BackendUser): Int? 
                 )
             }
             .filter { it > 0 }
-    if (maxCandidates.isNotEmpty()) {
-        return maxCandidates.maxOrNull()
-    }
-
-    val minCandidates =
-        items
-            .mapNotNull { item ->
-                item.firstInt("valoreMin", "minCfu")
-            }
-            .filter { it > 0 }
-    return minCandidates.maxOrNull()
+    return maxCandidates.maxOrNull()
 }
 
 private suspend fun UniBackendEngine.loadCompleteStudyPlanActivities(

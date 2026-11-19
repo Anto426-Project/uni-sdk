@@ -36,26 +36,6 @@ internal fun buildPushNotificationTokenSyncAttempts(
     val cleanedNotificationsToken = notificationsToken.trim()
     return listOf(
         PushNotificationTokenSyncAttempt(
-            endpoint = ApiConfig.notificationTokenProxyEndpoint,
-            endpointLabel = "sync.faufas notificationToken",
-            payloadLabel = "notificationToken",
-            payload =
-                buildJsonObject {
-                    put("token", cleanedSessionToken)
-                    put("notificationToken", cleanedNotificationsToken)
-                },
-        ),
-        PushNotificationTokenSyncAttempt(
-            endpoint = ApiConfig.notificationTokenProxyEndpoint,
-            endpointLabel = "sync.faufas notificationToken",
-            payloadLabel = "tokenNotifiche",
-            payload =
-                buildJsonObject {
-                    put("token", cleanedSessionToken)
-                    put("tokenNotifiche", cleanedNotificationsToken)
-                },
-        ),
-        PushNotificationTokenSyncAttempt(
             endpoint = ApiConfig.updateNotificationsTokenEndpoint,
             endpointLabel = "app.unimol aggiornaTokenNotifiche",
             payloadLabel = "tokenNotifiche",
@@ -73,6 +53,26 @@ internal fun buildPushNotificationTokenSyncAttempts(
                 buildJsonObject {
                     put("token", cleanedSessionToken)
                     put("notificationToken", cleanedNotificationsToken)
+                },
+        ),
+        PushNotificationTokenSyncAttempt(
+            endpoint = ApiConfig.notificationTokenProxyEndpoint,
+            endpointLabel = "sync.faufas notificationToken",
+            payloadLabel = "notificationToken",
+            payload =
+                buildJsonObject {
+                    put("token", cleanedSessionToken)
+                    put("notificationToken", cleanedNotificationsToken)
+                },
+        ),
+        PushNotificationTokenSyncAttempt(
+            endpoint = ApiConfig.notificationTokenProxyEndpoint,
+            endpointLabel = "sync.faufas notificationToken",
+            payloadLabel = "tokenNotifiche",
+            payload =
+                buildJsonObject {
+                    put("token", cleanedSessionToken)
+                    put("tokenNotifiche", cleanedNotificationsToken)
                 },
         ),
     )
