@@ -99,8 +99,8 @@ internal fun UniBackendEngine.parseUniversityNews(
 ): List<UniversityNews> {
     return extractObjectsDeep(payload).mapNotNull { item ->
         val title =
-            normalizeNewsText(item.firstString("title", "titolo", "newsTitle"))
-                ?: normalizeNewsText(item.firstString("messaggio", "message"))
+            normalizePlainNewsTitle(item.firstString("title", "titolo", "newsTitle"))
+                ?: normalizePlainNewsTitle(item.firstString("messaggio", "message"))
                 ?: return@mapNotNull null
         val rawContent = item.firstString("contenuto", "content", "messaggio", "message")
         val rawDescription = item.firstString("descrizione", "description", "summary")
@@ -109,11 +109,13 @@ internal fun UniBackendEngine.parseUniversityNews(
             directUrl
                 ?: extractFirstRelativeUploadUrl(rawContent)
                 ?: extractFirstRelativeUploadUrl(rawDescription)
+        val normalizedSummary = normalizeNewsRichText(rawDescription)
+        val normalizedBody = normalizeNewsRichText(rawContent)
         UniversityNews(
             id = item.firstString("id", "newsId"),
             title = title,
-            summary = normalizeNewsText(rawDescription),
-            content = normalizeNewsText(rawContent),
+            summary = normalizedSummary,
+            content = normalizedBody,
             publishedAt = item.firstString("data", "date", "dataPubblicazione"),
             category = newsTypeLabel(item.firstString("tipo", "type", "categoria", "newsType"))
                 ?: newsTypeLabel(item.firstString("__newsSourceType"))
@@ -124,19 +126,39 @@ internal fun UniBackendEngine.parseUniversityNews(
 }
 
 private const val NEWS_UPLOADS_BASE_URL = "https://apistrapi.unimol.it/uploads/"
+private const val NEWS_SITE_BASE_URL = "https://www3.unimol.it/"
 
 private fun resolveNewsAttachmentUrl(raw: String?): String? {
-    val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
-    if (value.startsWith("/uploads/", ignoreCase = true)) {
-        return NEWS_UPLOADS_BASE_URL + value.removePrefix("/uploads/").removePrefix("/UPLOADS/")
+    val decoded = raw?.let(::decodeHtmlEntities)?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    if (decoded.startsWith("data:", ignoreCase = true) || decoded.startsWith("javascript:", ignoreCase = true)) {
+        return null
     }
-    return value
+    val value = decoded.replace(" ", "%20")
+    val resolved = when {
+        value.startsWith("//") -> "https:$value"
+        value.startsWith("/uploads/", ignoreCase = true) ->
+            NEWS_UPLOADS_BASE_URL + value.removePrefix("/uploads/").removePrefix("/UPLOADS/")
+        value.startsWith("uploads/", ignoreCase = true) ->
+            NEWS_UPLOADS_BASE_URL + value.removePrefix("uploads/").removePrefix("UPLOADS/")
+        value.startsWith("/") ->
+            NEWS_SITE_BASE_URL + value.removePrefix("/")
+        value.startsWith("http://", ignoreCase = true) -> {
+            val host = value.removePrefix("http://").removePrefix("HTTP://").substringBefore('/').lowercase()
+            if (host == "unimol.it" || host.endsWith(".unimol.it")) {
+                "https://" + value.substring(7)
+            } else {
+                value
+            }
+        }
+        else -> value
+    }
+    return resolved
 }
 
 private fun extractFirstRelativeUploadUrl(html: String?): String? {
     if (html.isNullOrBlank()) return null
     val match =
-        Regex("""\b(?:href|src)\s*=\s*["'](/uploads/[^"'\s>]+)["']""", RegexOption.IGNORE_CASE)
+        Regex("""\bhref\s*=\s*["'](/uploads/[^"'\s>]+)["']""", RegexOption.IGNORE_CASE)
             .find(html)
             ?.groupValues
             ?.getOrNull(1)
@@ -194,12 +216,8 @@ private fun UniBackendEngine.extractContactObjects(payload: JsonElement?): List<
 
 internal suspend fun UniBackendEngine.loadNewsPayload(user: BackendUser): JsonElement? =
     coroutineScope {
-        val primaryAteneo = loadNewsPayloadFromSync(user, SyncServiceId.NEWS)
-        val primaryItems = collectNewsObjects(primaryAteneo, "Ateneo")
-        if (primaryItems.isNotEmpty()) {
-            return@coroutineScope JsonArray(primaryItems)
-        }
-
+        val primaryDeferred =
+            async { loadNewsPayloadFromSync(user, SyncServiceId.NEWS) }
         val departmentDeferred =
             async { loadNewsPayloadFromSync(user, SyncServiceId.NEWS_DEPARTMENT) }
         val courseDeferred =
@@ -219,6 +237,7 @@ internal suspend fun UniBackendEngine.loadNewsPayload(user: BackendUser): JsonEl
         val latestDeferred =
             async { loadNewsPayloadFromSync(user, SyncServiceId.LATEST_NEWS) }
 
+        val primaryAteneo = primaryDeferred.await()
         val department = departmentDeferred.await()
         val course = courseDeferred.await()
         val ateneoArchive = ateneoArchiveDeferred.await()
@@ -227,7 +246,7 @@ internal suspend fun UniBackendEngine.loadNewsPayload(user: BackendUser): JsonEl
         val latest = latestDeferred.await()
 
         val allNewsObjects =
-            (primaryItems +
+            (collectNewsObjects(primaryAteneo, "Ateneo") +
                     collectNewsObjects(department, "Dipartimento") +
                     collectNewsObjects(course, "Corso di studi") +
                     collectNewsObjects(ateneoArchive, "Ateneo") +
@@ -352,21 +371,101 @@ private fun UniBackendEngine.newsTypeLabel(raw: String?): String? {
     }
 }
 
-private fun UniBackendEngine.normalizeNewsText(raw: String?): String? {
+private fun normalizePlainNewsTitle(raw: String?): String? {
+    val markdown = normalizeNewsRichText(raw) ?: return null
+    return markdown
+        .replace(Regex("""!\[[^\]]*]\([^)]*\)"""), " ")
+        .replace(Regex("""\[([^\]]+)]\([^)]+\)"""), "$1")
+        .replace(Regex("""[*_`#>]"""), "")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .takeIf { it.isNotBlank() }
+}
+
+private fun normalizeNewsRichText(raw: String?): String? {
     val input = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
-    val withLines =
-        input.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n")
-    val withoutTags = withLines.replace(Regex("<[^>]+>"), " ")
-    val normalized =
-        withoutTags
+    var text =
+        input
+            .replace("\\r\\n", "\n")
+            .replace("\\n", "\n")
+            .replace("\r\n", "\n")
             .replace("\\\"", "\"")
             .replace("\\'", "'")
-            .replace("&nbsp;", " ", ignoreCase = true)
-            .replace("&amp;", "&", ignoreCase = true)
-            .replace("&quot;", "\"", ignoreCase = true)
-            .replace("&#39;", "'", ignoreCase = true)
-            .replace(Regex("[\\t ]+"), " ")
-            .replace(Regex("\\n{3,}"), "\n\n")
+
+    // Remove script/style blocks before converting structural HTML to clean Markdown.
+    text = text.replace(Regex("""<(script|style)\b[^>]*>[\s\S]*?</\1>""", RegexOption.IGNORE_CASE), " ")
+
+    text = Regex("""<img\b[^>]*>""", RegexOption.IGNORE_CASE).replace(text, " ")
+
+    text = Regex("""<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)</a>""", RegexOption.IGNORE_CASE)
+        .replace(text) { match ->
+            val url = resolveNewsAttachmentUrl(match.groupValues[1]) ?: return@replace match.groupValues[2]
+            val inner = match.groupValues[2].replace(Regex("<[^>]+>"), " ").trim()
+            val label = decodeHtmlEntities(inner).replace(Regex("""\s+"""), " ").trim().ifBlank { url }
+            "[$label]($url)"
+        }
+
+    text = Regex("""<h([1-4])\b[^>]*>([\s\S]*?)</h\1>""", RegexOption.IGNORE_CASE).replace(text) { match ->
+        val level = match.groupValues[1].toIntOrNull()?.coerceIn(1, 3) ?: 2
+        val heading = decodeHtmlEntities(match.groupValues[2].replace(Regex("<[^>]+>"), " "))
+            .replace(Regex("""\s+"""), " ")
             .trim()
-    return normalized.takeIf { it.isNotBlank() }
+        if (heading.isBlank()) "\n\n" else "\n\n${"#".repeat(level)} $heading\n\n"
+    }
+
+    text = text
+        .replace(Regex("""<strong\b[^>]*>([\s\S]*?)</strong>""", RegexOption.IGNORE_CASE), "**$1**")
+        .replace(Regex("""<b\b[^>]*>([\s\S]*?)</b>""", RegexOption.IGNORE_CASE), "**$1**")
+        .replace(Regex("""<em\b[^>]*>([\s\S]*?)</em>""", RegexOption.IGNORE_CASE), "*$1*")
+        .replace(Regex("""<i\b[^>]*>([\s\S]*?)</i>""", RegexOption.IGNORE_CASE), "*$1*")
+        .replace(Regex("""<blockquote\b[^>]*>([\s\S]*?)</blockquote>""", RegexOption.IGNORE_CASE)) { m ->
+            val quote = m.groupValues[1].replace(Regex("<[^>]+>"), " ").trim()
+            if (quote.isBlank()) "\n\n" else "\n\n> $quote\n\n"
+        }
+        .replace(Regex("""<hr\b[^>]*/?>""", RegexOption.IGNORE_CASE), "\n\n---\n\n")
+        .replace(Regex("""<li\b[^>]*>""", RegexOption.IGNORE_CASE), "\n- ")
+        .replace(Regex("""</li>""", RegexOption.IGNORE_CASE), "\n")
+        .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
+        .replace(Regex("""</?(?:p|div|section|article|ul|ol|tr|table|thead|tbody)\b[^>]*>""", RegexOption.IGNORE_CASE), "\n\n")
+        .replace(Regex("""</?(?:td|th)\b[^>]*>""", RegexOption.IGNORE_CASE), " ")
+        .replace(Regex("<[^>]+>"), " ")
+
+    text = decodeHtmlEntities(text)
+    val cleanedLines =
+        text.lines()
+            .map { line -> line.replace(Regex("""[\t ]+"""), " ").trim() }
+            .joinToString("\n")
+            .replace(Regex("""\n{3,}"""), "\n\n")
+            .trim()
+    return cleanedLines.takeIf { it.isNotBlank() }
+}
+
+private val namedHtmlEntities = mapOf(
+    "nbsp" to " ",
+    "amp" to "&",
+    "quot" to "\"",
+    "apos" to "'",
+    "lt" to "<",
+    "gt" to ">",
+    "agrave" to "à", "egrave" to "è", "eacute" to "é", "igrave" to "ì", "ograve" to "ò", "ugrave" to "ù",
+    "Agrave" to "À", "Egrave" to "È", "Eacute" to "É", "Igrave" to "Ì", "Ograve" to "Ò", "Ugrave" to "Ù",
+    "rsquo" to "’", "lsquo" to "‘", "rdquo" to "”", "ldquo" to "“", "laquo" to "«", "raquo" to "»",
+    "ndash" to "–", "mdash" to "—", "hellip" to "…", "bull" to "•", "euro" to "€", "deg" to "°",
+)
+
+private fun decodeHtmlEntities(input: String): String {
+    return Regex("""&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);""").replace(input) { match ->
+        val entity = match.groupValues[1]
+        when {
+            entity.startsWith("#x", ignoreCase = true) ->
+                entity.drop(2).toIntOrNull(16)?.takeIf { it in 1..0x10FFFF }?.let { code ->
+                    Char(code).toString()
+                } ?: match.value
+            entity.startsWith("#") ->
+                entity.drop(1).toIntOrNull()?.takeIf { it in 1..0x10FFFF }?.let { code ->
+                    Char(code).toString()
+                } ?: match.value
+            else -> namedHtmlEntities[entity] ?: namedHtmlEntities[entity.lowercase()] ?: match.value
+        }
+    }
 }

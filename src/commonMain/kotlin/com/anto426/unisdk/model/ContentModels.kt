@@ -29,6 +29,7 @@ data class UniversityNews(
     val publishedAt: String?,
     val category: String?,
     val sourceUrl: String?,
+    val imageUrl: String? = null,
 )
 
 @Serializable

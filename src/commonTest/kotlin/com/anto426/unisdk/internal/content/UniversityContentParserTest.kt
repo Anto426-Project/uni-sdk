@@ -27,6 +27,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class UniversityContentParserTest {
     private val backend =
@@ -250,6 +253,32 @@ class UniversityContentParserTest {
         ))
 
         assertEquals(listOf("Ateneo", "Dipartimento", "Corso di studi"), news.map { it.category })
+    }
+
+    @Test
+    fun newsStripsImagesAndPreservesFormattedHtmlStructure() {
+        val news = backend.parseUniversityNews(json(
+            """[
+              {
+                "id": "n-10",
+                "titolo": "Avviso &egrave; pubblicato &#8217;26",
+                "descrizione": "<p>Sintesi <strong>breve</strong> &agrave;</p>",
+                "contenuto": "<h2>Dettagli</h2><p>Prima riga<br/>Seconda riga</p><ul><li>Punto 1</li><li><a href=\"/uploads/Bando_123.pdf\">Scarica bando</a></li></ul><img src=\"/uploads/copertina.jpg\" alt=\"Locandina\">",
+                "copertina": {"data": {"attributes": {"url": "/uploads/hero_cover.jpg"}}},
+                "data": "2026-11-20",
+                "tipo": "Ateneo"
+              }
+            ]""",
+        )).single()
+
+        assertEquals("Avviso è pubblicato ’26", news.title)
+        assertNull(news.imageUrl)
+        assertEquals("https://apistrapi.unimol.it/uploads/Bando_123.pdf", news.sourceUrl)
+        assertEquals("Sintesi **breve** à", news.summary)
+        assertTrue(news.content.orEmpty().contains("## Dettagli"))
+        assertTrue(news.content.orEmpty().contains("- [Scarica bando](https://apistrapi.unimol.it/uploads/Bando_123.pdf)"))
+        assertFalse(news.content.orEmpty().contains("!["))
+        assertFalse(news.content.orEmpty().contains("copertina.jpg"))
     }
 
     private fun json(raw: String) = Json.parseToJsonElement(raw.trimIndent())
