@@ -1,5 +1,6 @@
 package com.anto426.unisdk.errors
 
+import com.anto426.unisdk.internal.logging.AppLog
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.ResponseException
 import io.ktor.client.network.sockets.ConnectTimeoutException
@@ -205,7 +206,18 @@ internal inline fun <T> sdkCall(block: () -> T): T = try {
 } catch (error: CancellationException) {
     throw error
 } catch (error: Exception) {
-    if (error is UniSdkFailure) throw error
+    if (error is UniSdkFailure) {
+        AppLog.w(
+            "SdkCall",
+            "sdk failure",
+            mapOf(
+                "code" to error.errorCode.name,
+                "httpStatus" to (error as? UniSdkException)?.httpStatus,
+                "cause" to error.cause?.let { it::class.simpleName },
+            ),
+        )
+        throw error
+    }
     val code = error.uniSdkErrorCode() ?: when (error) {
         is HttpRequestTimeoutException, is ConnectTimeoutException, is SocketTimeoutException -> UniSdkErrorCode.NETWORK_TIMEOUT
         is ResponseException -> UniSdkErrorCode.NETWORK_HTTP_ERROR
@@ -214,6 +226,16 @@ internal inline fun <T> sdkCall(block: () -> T): T = try {
         is IllegalArgumentException -> UniSdkErrorCode.INVALID_ARGUMENT
         else -> UniSdkErrorCode.REMOTE_REQUEST_FAILED
     }
+    val status = (error as? ResponseException)?.response?.status?.value
+    AppLog.w(
+        "SdkCall",
+        "mapped failure",
+        mapOf(
+            "code" to code.name,
+            "httpStatus" to status,
+            "exception" to error::class.simpleName,
+        ),
+    )
     if (error is IllegalArgumentException) throw UniSdkArgumentException(code, error)
-    throw UniSdkException(code, error, (error as? ResponseException)?.response?.status?.value)
+    throw UniSdkException(code, error, status)
 }

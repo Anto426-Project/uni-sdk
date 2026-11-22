@@ -93,9 +93,13 @@ internal object AppLog {
                     append(payload)
                 }
             }
-        println(line)
+        writePlatformLog(level, PREFIX, line)
         if (error != null) {
-            println("[$PREFIX][$level][${currentEpochMillis()}][$tag] type=${sanitize(error::class.simpleName)}")
+            writePlatformLog(
+                level,
+                PREFIX,
+                "[$PREFIX][$level][${currentEpochMillis()}][$tag] type=${sanitize(error::class.simpleName)}",
+            )
         }
     }
 
