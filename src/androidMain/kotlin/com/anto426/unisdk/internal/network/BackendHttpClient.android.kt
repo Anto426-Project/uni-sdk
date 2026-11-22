@@ -22,6 +22,8 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.client.plugins.cookies.HttpCookies
+import okhttp3.Dispatcher
+import java.util.concurrent.TimeUnit
 
 /**
  * Creates an isolated Android client backed by the platform trust store.
@@ -34,6 +36,21 @@ internal actual fun createDefaultBackendHttpClient(followRedirects: Boolean): Ht
     HttpClient(OkHttp) {
         expectSuccess = false
         this.followRedirects = followRedirects
+        engine {
+            config {
+                dispatcher(
+                    Dispatcher().apply {
+                        maxRequests = 32
+                        maxRequestsPerHost = 12
+                    },
+                )
+                connectTimeout(15, TimeUnit.SECONDS)
+                readTimeout(25, TimeUnit.SECONDS)
+                writeTimeout(25, TimeUnit.SECONDS)
+                callTimeout(35, TimeUnit.SECONDS)
+                retryOnConnectionFailure(true)
+            }
+        }
         install(HttpTimeout) {
             requestTimeoutMillis = 25_000
             connectTimeoutMillis = 15_000

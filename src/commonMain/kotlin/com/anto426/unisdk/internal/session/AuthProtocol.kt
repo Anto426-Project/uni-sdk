@@ -19,6 +19,7 @@ import com.anto426.unisdk.internal.update.*
 
 import com.anto426.unisdk.errors.*
 
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 
 internal suspend fun UniBackendEngine.performLogin(
@@ -142,11 +143,11 @@ private suspend fun UniBackendEngine.buildAuthenticatedUser(
             activeCareerKey = provisionalCareer.key,
             careers = listOf(provisionalCareer),
         )
-    val photoUrl = optionalLoginMetadata { resolvePhotoUrl(provisionalUser, profile) }
+    val photoUrl = optionalLoginMetadata { withTimeoutOrNull(5_000L) { resolvePhotoUrl(provisionalUser, profile) } }
     val resolvedCareer = provisionalCareer.copy(photoUrl = photoUrl)
     val resolvedUser = provisionalUser.copy(photoUrl = photoUrl, careers = listOf(resolvedCareer))
 
-    optionalLoginMetadata { updateDeviceInfoIfNeeded(resolvedUser) }
+    optionalLoginMetadata { withTimeoutOrNull(4_000L) { updateDeviceInfoIfNeeded(resolvedUser) } }
     return resolvedUser
 }
 

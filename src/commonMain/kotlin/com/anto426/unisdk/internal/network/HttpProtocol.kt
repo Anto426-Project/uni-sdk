@@ -143,8 +143,41 @@ internal suspend fun UniBackendEngine.getSyncJson(
         put("params", params)
     }
 
+    val startedAt = currentEpochMillis()
     val response = postJson(ApiConfig.syncServiceEndpoint, payload)
-    response.requireBackendSuccess(UniSdkErrorCode.SYNC_ERROR)
+    val elapsedMs = currentEpochMillis() - startedAt
+    val failure = response.backendFailure(UniSdkErrorCode.SYNC_ERROR)
+    if (failure != null) {
+        val root = response.payload as? JsonObject
+        AppLog.w(
+            "SyncApi",
+            "sync request failed",
+            mapOf(
+                "serviceId" to serviceId,
+                "status" to response.statusCode,
+                "errorCode" to failure.errorCode.name,
+                "codice" to root?.firstString("codice", "code"),
+                "err" to root?.firstString("error", "errorCode", "esito"),
+                "elapsedMs" to elapsedMs,
+            ),
+        )
+        throw failure
+    }
+    if (response.payload == null || response.payload == JsonNull) {
+        AppLog.w(
+            "SyncApi",
+            "sync response null",
+            mapOf("serviceId" to serviceId, "status" to response.statusCode, "elapsedMs" to elapsedMs),
+        )
+        throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
+    }
+    if (elapsedMs > 2_500L) {
+        AppLog.i(
+            "SyncApi",
+            "sync request slow",
+            mapOf("serviceId" to serviceId, "status" to response.statusCode, "elapsedMs" to elapsedMs),
+        )
+    }
     return response.payload
 }
 
