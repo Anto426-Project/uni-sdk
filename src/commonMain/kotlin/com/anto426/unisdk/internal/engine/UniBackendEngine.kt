@@ -179,6 +179,29 @@ internal class UniBackendEngine(
         }
     }
 
+    override suspend fun revokeSession(session: UniSession) {
+        return sdkCall {
+            transportSessionVault.invalidateOwnedBy(session).forEach(TransportConnection::close)
+            val record = uniSessionVault.invalidate(session)
+            try {
+                val token = record.user.token?.trim()?.takeIf { it.isNotBlank() }
+                if (token != null) {
+                    record.engine.performSelfSessionDisconnect(token)
+                }
+            } finally {
+                record.close()
+            }
+        }
+    }
+
+    override suspend fun revokeSessionTicket(ticket: UniSessionTicket) {
+        return sdkCall {
+            val storedUser = UniSessionTicketCodec.decode(ticket)
+            val token = storedUser.token?.trim()?.takeIf { it.isNotBlank() } ?: return@sdkCall
+            performSelfSessionDisconnect(token)
+        }
+    }
+
     private suspend fun resolveSession(
         session: UniSession,
         credentials: UniCredentials,

@@ -34,6 +34,10 @@ interface UniBackendService : TransportService {
     ): SessionResumeResult
     suspend fun isSessionValid(session: UniSession, credentials: UniCredentials): Boolean
     suspend fun closeSession(session: UniSession)
+    suspend fun revokeSession(session: UniSession) {
+        closeSession(session)
+    }
+    suspend fun revokeSessionTicket(ticket: UniSessionTicket) {}
 
     suspend fun loadCareer(session: UniSession, credentials: UniCredentials): Career
     suspend fun loadStudyPlan(session: UniSession, credentials: UniCredentials): StudyPlan
