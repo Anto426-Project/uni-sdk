@@ -155,27 +155,43 @@ internal fun selectPreferredStudyPlan(plans: List<JsonObject>): JsonObject? {
 
 internal fun UniBackendEngine.extractStudyPlanActivityItems(
     planPayload: JsonElement?,
-): List<JsonObject> =
-    when (planPayload) {
-        is JsonObject -> {
-            val activityArray =
-                listOf(
-                    "attivita",
-                    "attivitaDidattiche",
-                    "items",
-                    "elenco",
-                ).firstNotNullOfOrNull { key ->
-                    planPayload[key] as? JsonArray
-                }
-            if (activityArray != null) {
-                activityArray.mapNotNull { it as? JsonObject }
-            } else {
-                extractObjects(planPayload)
-            }
+): List<JsonObject> {
+    val activityKeys = listOf(
+        "attivita",
+        "attivitaDidattiche",
+        "righe",
+        "items",
+        "elenco",
+    )
+    fun extractFromObject(obj: JsonObject): List<JsonObject> {
+        val activityArray = activityKeys.firstNotNullOfOrNull { key ->
+            obj[key] as? JsonArray
         }
+        if (activityArray != null) {
+            return activityArray.mapNotNull { it as? JsonObject }
+        }
+        // If this is a root study-plan metadata/header object (has pianoId/statoPiano but no course keys),
+        // do not treat the header object itself as a course activity.
+        val hasCourseIdentity = obj.firstString(
+            "adDes",
+            "adsceId",
+            "ADSCE_ID",
+            "adId",
+            "AD_ID",
+            "adCod",
+            "idRigaLibretto",
+            "insegnamento",
+        ) != null || obj.objectOrNull("chiaveADContestualizzata") != null
+        val isPlanHeader = obj.firstString("pianoId", "statoPiano", "dataApprovazione") != null && !hasCourseIdentity
+        return if (isPlanHeader) emptyList() else listOf(obj)
+    }
 
+    return when (planPayload) {
+        is JsonObject -> extractFromObject(planPayload)
+        is JsonArray -> planPayload.mapNotNull { it as? JsonObject }.flatMap(::extractFromObject)
         else -> extractObjects(planPayload)
     }
+}
 
 private suspend fun UniBackendEngine.loadOptionalAcademicFeature(
     user: BackendUser,
@@ -471,27 +487,41 @@ internal fun UniBackendEngine.extractStudyPlanCourses(
     return rawItems
         .groupBy { studyPlanCandidateKey(it) }
         .values
-        .map { group -> chooseBestStudyPlanCandidate(group).course }
+        .map { group -> mergeStudyPlanCandidateGroup(group) }
         .sortedBy { it.title.lowercase() }
 }
 
 private fun studyPlanCandidateKey(item: StudyPlanCandidateItem): String {
     val normalizedTitle = item.course.title.trim().lowercase().replace("\\s+".toRegex(), " ")
-    val cfu =
-        Regex("CFU\\s*(\\d+)", RegexOption.IGNORE_CASE)
-            .find(item.detail.orEmpty())
-            ?.groupValues
-            ?.getOrNull(1)
-            ?: "-"
-    val year =
-        Regex("Anno\\s*([^|]+)", RegexOption.IGNORE_CASE)
-            .find(item.detail.orEmpty())
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?: "-"
-    return "$normalizedTitle|cfu:$cfu|year:$year"
+    return normalizedTitle.ifBlank {
+        item.course.adsceId?.trim()?.lowercase().orEmpty()
+    }
+}
+
+private fun mergeStudyPlanCandidateGroup(items: List<StudyPlanCandidateItem>): StudyPlanCourse {
+    val best = chooseBestStudyPlanCandidate(items).course
+    val cfu = best.cfu?.takeIf { it > 0 }
+        ?: items.firstNotNullOfOrNull { it.course.cfu?.takeIf { value -> value > 0 } }
+    val year = best.year?.takeIf { it > 0 }
+        ?: items.firstNotNullOfOrNull { it.course.year?.takeIf { value -> value > 0 } }
+    val completed = items.any { it.course.completed }
+    val adsceId = best.adsceId?.trim()?.takeIf(String::isNotBlank)
+        ?: items.firstNotNullOfOrNull { it.course.adsceId?.trim()?.takeIf(String::isNotBlank) }
+    val category = best.category?.trim()?.takeIf(String::isNotBlank)
+        ?: items.firstNotNullOfOrNull { it.course.category?.trim()?.takeIf(String::isNotBlank) }
+    val completionDate = best.completionDate?.trim()?.takeIf { it.isNotBlank() && it != "-" }
+        ?: items.firstNotNullOfOrNull {
+            it.course.completionDate?.trim()?.takeIf { date -> date.isNotBlank() && date != "-" }
+        }
+    return StudyPlanCourse(
+        title = best.title,
+        cfu = cfu,
+        year = year,
+        completed = completed,
+        adsceId = adsceId,
+        category = category,
+        completionDate = completionDate,
+    )
 }
 
 private fun chooseBestStudyPlanCandidate(items: List<StudyPlanCandidateItem>): StudyPlanCandidateItem =

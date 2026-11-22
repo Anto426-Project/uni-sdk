@@ -886,13 +886,15 @@ private fun isPositiveOutcomeState(raw: String?): Boolean {
     if (normalized.isBlank()) {
         return false
     }
-    if (normalized == "s" || normalized == "p") {
+    if (normalized == "s") {
         return true
     }
     if (
         listOf(
             "non super",
             "da sosten",
+            "pianific",
+            "frequent",
             "insuff",
             "respint",
             "bocci",

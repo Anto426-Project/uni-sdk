@@ -159,6 +159,19 @@ internal fun UniBackendEngine.extractProfessorTeachingsItems(payload: JsonElemen
                     subtitle = subtitle,
                     detail = detail,
                     id = syllabusId,
+                    code = code,
+                    date = academicYear,
+                    fields =
+                        professorDetailFields(
+                            "Insegnamento" to title,
+                            "AD ID" to adId,
+                            "Codice" to code,
+                            "CdS" to courseOfStudy,
+                            "Anno accademico" to academicYear,
+                            "Tipo codice" to typeCode,
+                            "Tipologia" to type,
+                            "Ore" to hours,
+                        ),
                 )
             }
             .sortedWith(
@@ -380,6 +393,24 @@ internal fun UniBackendEngine.extractProfessorThesisItems(payload: JsonElement?)
                                 "adCod",
                                 "AD_COD",
                             ),
+                    code = serialCode,
+                    date = thesisDate,
+                    fields =
+                        professorDetailFields(
+                            "Cognome" to surname,
+                            "Nome" to name,
+                            "Matricola" to serialCode,
+                            "Percorso" to courseType,
+                            "CdS" to course,
+                            "Argomento" to subject,
+                            "Titolo tesi" to thesisTitle,
+                            "Discussione" to thesisDate,
+                            "Voto" to rating,
+                            "Base di laurea" to degreeBase,
+                            "Lode" to honors,
+                            "Relatore" to advisor,
+                            "Correlatore" to coAdvisor,
+                        ),
                 )
             }
             .sortedWith(
@@ -542,6 +573,24 @@ internal fun UniBackendEngine.extractProfessorReportsItems(payload: JsonElement?
                     id =
                         contextualizedKey?.firstString("adsceId", "ADSCE_ID", "adId", "AD_ID", "adCod", "AD_COD")
                             ?: item.firstString("ADSCE_ID", "adsceId", "AD_ID", "adId", "adCod", "AD_COD"),
+                    code = matricola,
+                    date = examDate,
+                    fields =
+                        professorDetailFields(
+                            "Insegnamento" to teaching,
+                            "Studente" to studentName,
+                            "Cognome" to surname,
+                            "Nome" to name,
+                            "Matricola" to matricola,
+                            "CFU" to cfu,
+                            "Data appello" to examDate,
+                            "Registrazione" to registrationDate,
+                            "Voto" to grade,
+                            "Ruolo" to role,
+                            "Stato verbale" to reportStatus,
+                            "Stato lotto" to batchStatus,
+                            "Causale" to item.firstString("CAUSALE", "causale"),
+                        ),
                 )
             }
             .sortedWith(

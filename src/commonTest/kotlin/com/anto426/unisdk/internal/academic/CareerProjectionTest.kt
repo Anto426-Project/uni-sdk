@@ -161,4 +161,47 @@ class CareerProjectionTest {
         assertTrue(isPositiveJudgement("I"))
         assertTrue(isPositiveJudgement("S"))
     }
+
+    @Test
+    fun plannedStatePAndStudyPlanHeaderAreNotCountedAsPassedOrDuplicateCourses() {
+        val plannedRow = buildJsonObject {
+            put("adDes", "Sistemi Operativi")
+            put("peso", 9)
+            put("stato", "P")
+        }
+        assertEquals(false, backend.isPassedActivity(plannedRow))
+
+        val planHeader = buildJsonObject {
+            put("pianoId", 42)
+            put("des", "Piano Standard")
+            put("statoPiano", "A")
+        }
+        assertTrue(backend.extractStudyPlanActivityItems(planHeader).isEmpty())
+
+        val duplicateFromLibretto = buildJsonObject {
+            put("adDes", "Analisi")
+            put("adsceId", "101")
+            put("peso", 9)
+            put("annoCorso", 1)
+            put("stato", "S")
+            put("esito", buildJsonObject {
+                put("voto", 28)
+                put("dataEsa", "10/02/2025")
+            })
+        }
+        val duplicateFromPlan = buildJsonObject {
+            put("adDes", "Analisi")
+            put("peso", 9)
+            put("annoCorso", 2)
+            put("stato", "P")
+            put("ambitoDes", "Base")
+        }
+        val merged = backend.extractStudyPlanCourses(
+            kotlinx.serialization.json.JsonArray(listOf(duplicateFromLibretto, duplicateFromPlan)),
+        )
+        assertEquals(1, merged.size)
+        assertEquals("Analisi", merged.single().title)
+        assertTrue(merged.single().completed)
+        assertEquals("Base", merged.single().category)
+    }
 }

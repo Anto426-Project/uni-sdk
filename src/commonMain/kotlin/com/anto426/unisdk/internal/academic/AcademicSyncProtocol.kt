@@ -64,13 +64,47 @@ internal suspend fun UniBackendEngine.getAcademicJson(
         }
     }
     val response = getSyncJson(user, serviceId, if (params.isEmpty()) JsonNull else params)
-    val data = (response as? JsonObject)?.get("data")
-        ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID)
+    val root = response as? JsonObject
+    val data = root?.get("data")
+        ?: run {
+            AppLog.w(
+                "AcademicApi",
+                "missing data envelope",
+                mapOf(
+                    "serviceId" to serviceId,
+                    "rootKeys" to root?.keys?.sorted()?.joinToString(",").orEmpty(),
+                ),
+            )
+            throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID)
+        }
     val decoded = if (data is JsonPrimitive && data.isString) parseJson(data.content) else data
     if (decoded == null || decoded == JsonNull || decoded is JsonPrimitive) {
+        AppLog.w(
+            "AcademicApi",
+            "invalid decoded data",
+            mapOf(
+                "serviceId" to serviceId,
+                "dataKind" to data::class.simpleName,
+                "decodedKind" to (decoded?.let { it::class.simpleName } ?: "null"),
+            ),
+        )
         throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID)
     }
-    UniBackendEngine.HttpJsonResponse(200, decoded).requireBackendSuccess(UniSdkErrorCode.SYNC_ERROR)
+    val innerFailure = UniBackendEngine.HttpJsonResponse(200, decoded).backendFailure(UniSdkErrorCode.SYNC_ERROR)
+    if (innerFailure != null) {
+        val decodedObj = decoded as? JsonObject
+        AppLog.w(
+            "AcademicApi",
+            "inner payload failure",
+            mapOf(
+                "serviceId" to serviceId,
+                "errorCode" to innerFailure.errorCode.name,
+                "keys" to decodedObj?.keys?.sorted()?.joinToString(",").orEmpty(),
+                "codice" to decodedObj?.firstString("codice", "code"),
+            ),
+        )
+        throw innerFailure
+    }
     return decoded
 }
 
