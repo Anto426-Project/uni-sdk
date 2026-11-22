@@ -30,6 +30,7 @@ internal object ApiConfig {
 
     // Cineca Base URLs
     const val cinecaBase = "https://unimol.esse3.cineca.it/e3rest/api"
+    const val courseCatalogueBase = "https://unimol.coursecatalogue.cineca.it"
     const val taxesEndpoint = "$cinecaBase/tasse-service-v1/lista-fatture"
     const val gradeAveragesEndpoint = "$cinecaBase/libretto-service-v2/libretti/{matId}/medie"
     const val academicRecordLinesEndpoint = "$cinecaBase/libretto-service-v2/libretti/{matId}/righe"

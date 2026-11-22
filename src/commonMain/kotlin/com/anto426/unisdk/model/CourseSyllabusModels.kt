@@ -19,4 +19,5 @@ data class CourseSyllabus(
     val tipoAttivita: String? = null,
     val lingua: String? = null,
     val cfu: Int? = null,
+    val courseUrl: String? = null,
 )

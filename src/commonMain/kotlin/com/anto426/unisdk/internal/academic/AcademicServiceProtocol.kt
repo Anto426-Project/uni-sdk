@@ -408,10 +408,23 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
     val settoreFromLine = matchedLine?.firstString("settCod", "settDes", "settore", "ssd", "settoreScientifico")
     val tipoAttivitaFromLine = matchedLine?.firstString("tipoAttDes", "tipoAttCod", "taf", "tipoAttivita")
     val linguaFromLine = matchedLine?.firstString("linguaDes", "linguaInsegnamento", "lingua", "language")
+    val resolvedAaOffId =
+        item.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
+            ?: item.objectOrNull("chiaveADContestualizzata")
+                ?.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
+            ?: matchedLine?.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
+            ?: matchedLine?.objectOrNull("chiaveADContestualizzata")
+                ?.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
+    val resolvedCourseUrl = resolveCourseSyllabusUrl(
+        syllabusItem = item,
+        matchedLine = matchedLine,
+        fallbackAaOffId = resolvedAaOffId,
+        fallbackCdsId = user.cdsId,
+    )
 
     return CourseSyllabus(
         adsceId = resolvedAdsceId,
-        aaOffId = item.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff"),
+        aaOffId = resolvedAaOffId,
         adDes = resolvedTitle,
         professors = professorNames,
         professorsLabel = professorsLabel,
@@ -439,7 +452,85 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
         tipoAttivita = item.firstString("tipoAttDes", "tipoAttCod", "taf", "tipoAttivita") ?: tipoAttivitaFromLine,
         lingua = item.firstString("linguaInsegnamento", "linguaDes", "lingua", "language") ?: linguaFromLine,
         cfu = extractActivityCfu(item) ?: item.firstInt("peso", "cfu", "crediti") ?: cfuFromLine,
+        courseUrl = resolvedCourseUrl,
     )
+}
+
+internal fun resolveCourseSyllabusUrl(
+    syllabusItem: JsonObject?,
+    matchedLine: JsonObject? = null,
+    fallbackAaOffId: String? = null,
+    fallbackCdsId: String? = null,
+): String? {
+    fun JsonObject?.normalizedHttpsUrl(vararg keys: String): String? {
+        val raw = this?.firstString(*keys)?.trim() ?: return null
+        return raw.takeIf {
+            it.startsWith("https://", ignoreCase = true) && it.length > 8 && it.none(Char::isWhitespace)
+        }
+    }
+
+    fun pickField(vararg keys: String): String? {
+        val sources = listOfNotNull(
+            syllabusItem,
+            syllabusItem?.objectOrNull("chiaveADContestualizzata"),
+            syllabusItem?.objectOrNull("chiaveAdContestualizzata"),
+            matchedLine,
+            matchedLine?.objectOrNull("chiaveADContestualizzata"),
+            matchedLine?.objectOrNull("chiaveAdContestualizzata"),
+        )
+        for (source in sources) {
+            val value = source.firstString(*keys)?.trim()
+            if (!value.isNullOrBlank() && value != "0" && !value.equals("null", ignoreCase = true)) {
+                return value
+            }
+        }
+        return null
+    }
+
+    val explicitUrl =
+        syllabusItem.normalizedHttpsUrl("courseUrl", "syllabusUrl", "urlSitoWeb", "urlCorsoMoodle", "url")
+            ?: matchedLine.normalizedHttpsUrl("courseUrl", "syllabusUrl", "urlSitoWeb", "urlCorsoMoodle", "url")
+    if (explicitUrl != null) return explicitUrl
+
+    val aaOffId = pickField("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
+        ?: fallbackAaOffId?.trim()?.takeIf { it.isNotBlank() && it != "0" }
+        ?: return null
+    val cdsId = pickField("cdsOffId", "cdsId", "CDS_OFF_ID", "CDS_ID")
+        ?: fallbackCdsId?.trim()?.takeIf { it.isNotBlank() && it != "0" }
+        ?: return null
+    val adId = pickField("adId", "AD_ID")
+    val aaOrdId = pickField("aaOrdId", "AA_ORD_ID", "ordinamentoAa", "ordinamento_aa")
+    val pdsId = pickField("pdsId", "PDS_ID")
+
+    return buildCourseCatalogueUrl(
+        aaOffId = aaOffId,
+        cdsId = cdsId,
+        adId = adId,
+        aaOrdId = aaOrdId,
+        pdsId = pdsId,
+    )
+}
+
+internal fun buildCourseCatalogueUrl(
+    aaOffId: String,
+    cdsId: String,
+    adId: String? = null,
+    aaOrdId: String? = null,
+    pdsId: String? = null,
+): String {
+    val base = ApiConfig.courseCatalogueBase
+    val cleanAa = aaOffId.trim()
+    val cleanCds = cdsId.trim()
+    val cleanAd = adId?.trim()?.takeIf { it.isNotBlank() && it != "0" }
+    val cleanOrd = aaOrdId?.trim()?.takeIf { it.isNotBlank() && it != "0" }
+    val cleanPds = pdsId?.trim()?.takeIf { it.isNotBlank() && it != "0" }
+    return if (cleanAd != null && cleanOrd != null && cleanPds != null) {
+        "$base/corsi/$cleanAa/$cleanCds/insegnamenti/$cleanAa/$cleanAd/$cleanOrd/$cleanPds"
+    } else if (cleanOrd != null) {
+        "$base/corsi/$cleanAa/$cleanCds?annoOrdinamento=$cleanOrd"
+    } else {
+        "$base/corsi/$cleanAa/$cleanCds"
+    }
 }
 
 internal suspend fun UniBackendEngine.submitExamRoundBooking(
