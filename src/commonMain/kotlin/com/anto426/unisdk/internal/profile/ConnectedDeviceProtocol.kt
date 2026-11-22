@@ -363,6 +363,22 @@ private suspend fun UniBackendEngine.updateNotificationsTokenIfNeeded(
     return true
 }
 
+internal suspend fun UniBackendEngine.performSelfSessionDisconnect(sessionToken: String) {
+    val cleanedToken = sessionToken.trim().takeIf { it.isNotBlank() } ?: return
+    val payload = buildJsonObject {
+        put("token", cleanedToken)
+    }
+    val response = postJson(ApiConfig.logoutInfoEndpoint, payload)
+    AppLog.i(
+        "ConnectedDevices",
+        "self session disconnect response",
+        mapOf(
+            "status" to response.statusCode,
+            "body" to response.rawBody?.take(120).orEmpty(),
+        ),
+    )
+}
+
 internal suspend fun UniBackendEngine.performDeviceDisconnect(
     user: BackendUser,
     targetToken: String
@@ -374,17 +390,34 @@ internal suspend fun UniBackendEngine.performDeviceDisconnect(
     val password = user.password?.trim()?.takeIf { it.isNotBlank() }
     val isRemoteDeviceRevocation = cleanedTarget != localToken && password != null
 
+    val deviceUid =
+        currentDeviceAuthorizationUid()?.trim()?.takeIf { it.isNotBlank() }
+
     val payload = buildJsonObject {
         if (isRemoteDeviceRevocation) {
             put("token", localToken)
             put("device_id", cleanedTarget)
             put("pass", password)
+            if (deviceUid != null) {
+                put("uuid", deviceUid)
+            }
         } else {
             put("token", cleanedTarget)
         }
     }
 
     val response = postJson(ApiConfig.logoutInfoEndpoint, payload)
+    AppLog.i(
+        "ConnectedDevices",
+        "disconnect response",
+        mapOf(
+            "remote" to isRemoteDeviceRevocation,
+            "targetLen" to cleanedTarget.length,
+            "hasUid" to (deviceUid != null),
+            "status" to response.statusCode,
+            "body" to response.rawBody?.take(120).orEmpty(),
+        ),
+    )
     if (isDisconnectResponseSuccessful(response)) {
         return
     }
@@ -394,6 +427,14 @@ internal suspend fun UniBackendEngine.performDeviceDisconnect(
             put("token", cleanedTarget)
         }
         val legacyResponse = postJson(ApiConfig.logoutInfoEndpoint, legacyPayload)
+        AppLog.w(
+            "ConnectedDevices",
+            "disconnect legacy fallback response",
+            mapOf(
+                "status" to legacyResponse.statusCode,
+                "body" to legacyResponse.rawBody?.take(120).orEmpty(),
+            ),
+        )
         if (isDisconnectResponseSuccessful(legacyResponse)) {
             return
         }

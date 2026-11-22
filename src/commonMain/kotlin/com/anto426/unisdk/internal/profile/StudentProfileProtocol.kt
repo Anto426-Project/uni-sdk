@@ -97,6 +97,15 @@ internal suspend fun UniBackendEngine.fetchConnectedDevices(
                         .distinctBy { item -> item.toString() }
                         .filter { item -> isLikelyConnectedDeviceObject(item) }
 
+        AppLog.i(
+                "ConnectedDevices",
+                "parsed account device candidates",
+                mapOf(
+                        "count" to candidates.size,
+                        "sampleKeys" to candidates.firstOrNull()?.keys?.sorted()?.joinToString(",").orEmpty(),
+                ),
+        )
+
         val parsedDevices = candidates
                 .map { item ->
                         val model =
@@ -148,11 +157,18 @@ internal suspend fun UniBackendEngine.fetchConnectedDevices(
                                 )
                         val token =
                                 item.firstString(
+                                        "device_id",
+                                        "deviceId",
+                                        "id_dispositivo",
+                                        "idDispositivo",
                                         "token",
                                         "sessionToken",
                                         "session_token",
                                         "logoutToken",
-                                )
+                                ) ?: item.entries.firstNotNullOfOrNull { (_, value) ->
+                                        val str = (value as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull()?.trim()
+                                        if (str != null && Regex("^[a-fA-F0-9]{64}$").matches(str)) str else null
+                                }
                         val lastLoginRaw =
                                 item.firstString(
                                         "ultimo_accesso",
@@ -183,7 +199,12 @@ internal suspend fun UniBackendEngine.fetchConnectedDevices(
                                                         localOsVersion,
                                                         ignoreCase = true,
                                                 ) == true)
-                        val isCurrentFromPayload = item.isExplicitCurrentDevice()
+                        val explicitCurrentVerdict = item.explicitCurrentDeviceVerdict()
+                        val isCurrentDevice = when (explicitCurrentVerdict) {
+                                true -> true
+                                false -> false
+                                null -> isCurrentByToken || isCurrentByFingerprint
+                        }
 
                         ConnectedDevice(
                                 lastLogin = normalizeDateTime(lastLoginRaw) ?: lastLoginRaw ?: "-",
@@ -201,8 +222,7 @@ internal suspend fun UniBackendEngine.fetchConnectedDevices(
                                 manufacturer = manufacturer,
                                 token = normalizedToken,
                                 virtual = item.firstString("virtual", "isVirtual"),
-                                isCurrentDevice =
-                                        isCurrentFromPayload || isCurrentByToken || isCurrentByFingerprint,
+                                isCurrentDevice = isCurrentDevice,
                         )
                 }
                 .distinctBy { device ->
@@ -252,6 +272,7 @@ internal suspend fun UniBackendEngine.submitAllOtherDevicesDisconnection(
         val devices = fetchConnectedDevices(user)
         val targetTokens =
                 devices
+                        .filterNot { it.isCurrentDevice }
                         .mapNotNull { it.token?.trim() }
                         .filter { it.isNotBlank() }
                         .distinct()
