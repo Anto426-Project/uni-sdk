@@ -9,7 +9,7 @@ import io.ktor.client.plugins.timeout
 import io.ktor.client.request.*
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.*
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
@@ -305,7 +305,7 @@ class RemoteLibraryService(private val clientFactory: () -> HttpClient = ::creat
               } else {
                 if (response.status.value !in 200..299) throw UniSdkException(UniSdkErrorCode.LIBRARY_REQUEST_FAILED, httpStatus = response.status.value)
                 if ((response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0) > 2 * 1024 * 1024) invalidLibraryResponse()
-                val bytes = response.bodyAsChannel().readRemaining((2 * 1024 * 1024 + 1).toLong()).readByteArray()
+                val bytes = response.bodyAsChannel().readBuffer((2 * 1024 * 1024 + 1).toLong()).readByteArray()
                 if (bytes.size > 2 * 1024 * 1024) invalidLibraryResponse()
                 result = bytes.decodeToString()
               }

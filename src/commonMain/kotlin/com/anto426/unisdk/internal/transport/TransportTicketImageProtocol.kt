@@ -17,8 +17,6 @@ import com.anto426.unisdk.internal.survey.*
 import com.anto426.unisdk.internal.content.*
 import com.anto426.unisdk.internal.update.*
 
-import com.anto426.unisdk.errors.*
-
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsChannel
@@ -27,7 +25,7 @@ import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.isSuccess
 import io.ktor.http.takeFrom
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.readByteArray
 import kotlin.io.encoding.Base64
 
@@ -55,7 +53,7 @@ internal suspend fun UniBackendEngine.downloadTransportTicketImage(
                     target = ticketImageUrl(target, location)
                 } else {
                     check(response.status.isSuccess()) { UniSdkErrorCode.TICKET_DOWNLOAD_FAILED.value }
-                    val bytes = response.bodyAsChannel().readRemaining((MAX_TICKET_BYTES + 1).toLong()).readByteArray()
+                    val bytes = response.bodyAsChannel().readBuffer((MAX_TICKET_BYTES + 1).toLong()).readByteArray()
                     require(bytes.size in 1..MAX_TICKET_BYTES) { UniSdkErrorCode.TICKET_IMAGE_SIZE_INVALID.value }
                     if (isTicketImage(bytes)) {
                         image = bytes
