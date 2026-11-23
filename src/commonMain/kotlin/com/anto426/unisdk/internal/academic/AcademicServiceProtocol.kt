@@ -341,11 +341,6 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
         }
             ?: normalizedAdsceId
 
-    val resolvedTitle =
-        item.firstString("adDes", "description", "des", "nome", "name")
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?: localized(Res.string.backend_course_name_default)
     val expectedProfessorCourseIds =
         buildProfessorExpectedCourseIds(
             source = item,
@@ -408,6 +403,11 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
     val settoreFromLine = matchedLine?.firstString("settCod", "settDes", "settore", "ssd", "settoreScientifico")
     val tipoAttivitaFromLine = matchedLine?.firstString("tipoAttDes", "tipoAttCod", "taf", "tipoAttivita")
     val linguaFromLine = matchedLine?.firstString("linguaDes", "linguaInsegnamento", "lingua", "language")
+    val resolvedTitle =
+        resolveCourseSyllabusTitle(
+            syllabusItem = item,
+            matchedLine = matchedLine,
+        ) ?: localized(Res.string.backend_course_name_default)
     val resolvedAaOffId =
         item.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
             ?: item.objectOrNull("chiaveADContestualizzata")
@@ -454,6 +454,38 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
         cfu = extractActivityCfu(item) ?: item.firstInt("peso", "cfu", "crediti") ?: cfuFromLine,
         courseUrl = resolvedCourseUrl,
     )
+}
+
+internal fun resolveCourseSyllabusTitle(
+    syllabusItem: JsonObject?,
+    matchedLine: JsonObject? = null,
+): String? {
+    val sources = listOfNotNull(
+        syllabusItem,
+        syllabusItem?.objectOrNull("chiaveADContestualizzata"),
+        syllabusItem?.objectOrNull("chiaveAdContestualizzata"),
+        matchedLine,
+        matchedLine?.objectOrNull("chiaveADContestualizzata"),
+        matchedLine?.objectOrNull("chiaveAdContestualizzata"),
+    )
+    for (source in sources) {
+        val candidate = source.firstString(
+            "adDes",
+            "adDesIt",
+            "des",
+            "descrizione",
+            "description",
+            "nome",
+            "name",
+        )?.trim()
+        if (!candidate.isNullOrBlank() &&
+            !candidate.equals("Attivita Didattica", ignoreCase = true) &&
+            !candidate.equals("Attività Didattica", ignoreCase = true)
+        ) {
+            return candidate
+        }
+    }
+    return null
 }
 
 internal fun resolveCourseSyllabusUrl(

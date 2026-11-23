@@ -69,4 +69,24 @@ class CourseSyllabusUrlTest {
         val syllabus = json.parseToJsonElement("""{"adsceId":"123"}""").jsonObject
         assertNull(resolveCourseSyllabusUrl(syllabusItem = syllabus))
     }
+
+    @Test
+    fun resolvesCourseTitleFromContextualKeyOrMatchedRecordLineWhenMissingOnSyllabusRoot() {
+        val syllabus = json.parseToJsonElement("""{"adsceId":"123","contenuti":"Programma"}""").jsonObject
+        val matchedLine = json.parseToJsonElement(
+            """
+            {
+              "adsceId": "123",
+              "chiaveADContestualizzata": {
+                "adDes": "Basi di dati e sistemi informativi"
+              }
+            }
+            """.trimIndent(),
+        ).jsonObject
+
+        assertEquals(
+            "Basi di dati e sistemi informativi",
+            resolveCourseSyllabusTitle(syllabusItem = syllabus, matchedLine = matchedLine),
+        )
+    }
 }
