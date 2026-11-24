@@ -371,13 +371,28 @@ private fun UniBackendEngine.newsTypeLabel(raw: String?): String? {
     }
 }
 
+private val unicodeHorizontalSpaceRegex =
+    Regex("""[\t \u00A0\u1680\u180E\u2000-\u200A\u202F\u205F\u3000]+""")
+private val unicodeLineBreakRegex =
+    Regex("""\r\n|[\r\n\u000B\u000C\u0085\u2028\u2029]""")
+private val invisibleBreakFormattingRegex =
+    Regex("""[\u00AD\u034F\u200B-\u200D\u2060-\u2064\uFEFF]""")
+private val nonBreakingHyphenRegex =
+    Regex("""\u2011""")
+private val softHyphenWrappedLineRegex =
+    Regex("""(?:\u00AD|&shy;|&#173;|&#xad;)\s*(?:\r\n|[\r\n\u0085\u2028\u2029])\s*""", RegexOption.IGNORE_CASE)
+
 private fun normalizePlainNewsTitle(raw: String?): String? {
-    val markdown = normalizeNewsRichText(raw) ?: return null
+    val precleaned = raw?.replace(softHyphenWrappedLineRegex, "")
+    val markdown = normalizeNewsRichText(precleaned) ?: return null
     return markdown
         .replace(Regex("""!\[[^\]]*]\([^)]*\)"""), " ")
         .replace(Regex("""\[([^\]]+)]\([^)]+\)"""), "$1")
         .replace(Regex("""[*_`#>]"""), "")
-        .replace(Regex("""\s+"""), " ")
+        .replace(nonBreakingHyphenRegex, "-")
+        .replace(invisibleBreakFormattingRegex, "")
+        .replace(unicodeLineBreakRegex, " ")
+        .replace(unicodeHorizontalSpaceRegex, " ")
         .trim()
         .takeIf { it.isNotBlank() }
 }
@@ -386,12 +401,14 @@ private fun normalizeNewsRichText(raw: String?): String? {
     val input = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
     var text =
         input
+            .replace(softHyphenWrappedLineRegex, "")
             .replace("\\r\\n", "\n")
             .replace("\\n", "\n")
-            .replace("\r\n", "\n")
+            .replace(unicodeLineBreakRegex, "\n")
             .replace("\\\"", "\"")
             .replace("\\'", "'")
 
+    // Decode double-escaped HTML before tag conversion only for entities, keeping structural tags intact.
     // Remove script/style blocks before converting structural HTML to clean Markdown.
     text = text.replace(Regex("""<(script|style)\b[^>]*>[\s\S]*?</\1>""", RegexOption.IGNORE_CASE), " ")
 
@@ -401,14 +418,21 @@ private fun normalizeNewsRichText(raw: String?): String? {
         .replace(text) { match ->
             val url = resolveNewsAttachmentUrl(match.groupValues[1]) ?: return@replace match.groupValues[2]
             val inner = match.groupValues[2].replace(Regex("<[^>]+>"), " ").trim()
-            val label = decodeHtmlEntities(inner).replace(Regex("""\s+"""), " ").trim().ifBlank { url }
+            val label = decodeHtmlEntities(inner)
+                .replace(invisibleBreakFormattingRegex, "")
+                .replace(unicodeLineBreakRegex, " ")
+                .replace(unicodeHorizontalSpaceRegex, " ")
+                .trim()
+                .ifBlank { url }
             "[$label]($url)"
         }
 
     text = Regex("""<h([1-4])\b[^>]*>([\s\S]*?)</h\1>""", RegexOption.IGNORE_CASE).replace(text) { match ->
         val level = match.groupValues[1].toIntOrNull()?.coerceIn(1, 3) ?: 2
         val heading = decodeHtmlEntities(match.groupValues[2].replace(Regex("<[^>]+>"), " "))
-            .replace(Regex("""\s+"""), " ")
+            .replace(invisibleBreakFormattingRegex, "")
+            .replace(unicodeLineBreakRegex, " ")
+            .replace(unicodeHorizontalSpaceRegex, " ")
             .trim()
         if (heading.isBlank()) "\n\n" else "\n\n${"#".repeat(level)} $heading\n\n"
     }
@@ -431,9 +455,13 @@ private fun normalizeNewsRichText(raw: String?): String? {
         .replace(Regex("<[^>]+>"), " ")
 
     text = decodeHtmlEntities(text)
+        .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
+        .replace(Regex("<[^>]+>"), " ")
+        .replace(invisibleBreakFormattingRegex, "")
+        .replace(unicodeLineBreakRegex, "\n")
     val cleanedLines =
         text.lines()
-            .map { line -> line.replace(Regex("""[\t ]+"""), " ").trim() }
+            .map { line -> line.replace(unicodeHorizontalSpaceRegex, " ").trim() }
             .joinToString("\n")
             .replace(Regex("""\n{3,}"""), "\n\n")
             .trim()
@@ -442,6 +470,10 @@ private fun normalizeNewsRichText(raw: String?): String? {
 
 private val namedHtmlEntities = mapOf(
     "nbsp" to " ",
+    "ensp" to " ",
+    "emsp" to " ",
+    "thinsp" to " ",
+    "shy" to "",
     "amp" to "&",
     "quot" to "\"",
     "apos" to "'",
@@ -450,22 +482,47 @@ private val namedHtmlEntities = mapOf(
     "agrave" to "à", "egrave" to "è", "eacute" to "é", "igrave" to "ì", "ograve" to "ò", "ugrave" to "ù",
     "Agrave" to "À", "Egrave" to "È", "Eacute" to "É", "Igrave" to "Ì", "Ograve" to "Ò", "Ugrave" to "Ù",
     "rsquo" to "’", "lsquo" to "‘", "rdquo" to "”", "ldquo" to "“", "laquo" to "«", "raquo" to "»",
-    "ndash" to "–", "mdash" to "—", "hellip" to "…", "bull" to "•", "euro" to "€", "deg" to "°",
+    "ndash" to "–", "mdash" to "—", "hellip" to "…", "bull" to "•", "middot" to "·",
+    "euro" to "€", "deg" to "°", "ordm" to "º", "ordf" to "ª",
 )
 
-private fun decodeHtmlEntities(input: String): String {
+private fun codePointToString(code: Int): String =
+    if (code <= 0xFFFF) {
+        Char(code).toString()
+    } else {
+        val offset = code - 0x10000
+        charArrayOf(
+            Char(0xD800 + (offset ushr 10)),
+            Char(0xDC00 + (offset and 0x3FF)),
+        ).concatToString()
+    }
+
+private fun mapDecodedCodePoint(code: Int): String =
+    when (code) {
+        0x00A0, 0x1680, 0x180E, in 0x2000..0x200A, 0x202F, 0x205F, 0x3000 -> " "
+        0x00AD, 0x034F, in 0x200B..0x200D, in 0x2060..0x2064, 0xFEFF -> ""
+        0x2011 -> "-"
+        0x000B, 0x000C, 0x0085, 0x2028, 0x2029 -> "\n"
+        else -> codePointToString(code)
+    }
+
+private fun decodeHtmlEntitiesOnce(input: String): String {
     return Regex("""&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);""").replace(input) { match ->
         val entity = match.groupValues[1]
         when {
             entity.startsWith("#x", ignoreCase = true) ->
-                entity.drop(2).toIntOrNull(16)?.takeIf { it in 1..0x10FFFF }?.let { code ->
-                    Char(code).toString()
-                } ?: match.value
+                entity.drop(2).toIntOrNull(16)?.takeIf { it in 1..0x10FFFF }?.let(::mapDecodedCodePoint)
+                    ?: match.value
             entity.startsWith("#") ->
-                entity.drop(1).toIntOrNull()?.takeIf { it in 1..0x10FFFF }?.let { code ->
-                    Char(code).toString()
-                } ?: match.value
+                entity.drop(1).toIntOrNull()?.takeIf { it in 1..0x10FFFF }?.let(::mapDecodedCodePoint)
+                    ?: match.value
             else -> namedHtmlEntities[entity] ?: namedHtmlEntities[entity.lowercase()] ?: match.value
         }
     }
+}
+
+private fun decodeHtmlEntities(input: String): String {
+    if (!input.contains('&')) return input
+    val first = decodeHtmlEntitiesOnce(input)
+    return if (first != input && first.contains('&')) decodeHtmlEntitiesOnce(first) else first
 }

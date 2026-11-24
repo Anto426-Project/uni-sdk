@@ -281,5 +281,28 @@ class UniversityContentParserTest {
         assertFalse(news.content.orEmpty().contains("copertina.jpg"))
     }
 
+    @Test
+    fun newsTitleNormalizesNonBreakingSpacesUnicodeSeparatorsAndSoftHyphens() {
+        val news = backend.parseUniversityNews(json(
+            """[
+              {
+                "id": "n-11",
+                "titolo": "Bando\u00A0di&#160;concorso\u202Fper\u2028l&amp;rsquo;am\u00AD\nmissione&amp;nbsp;al&lt;br/&gt;Dottorato\u2060\u034F&ensp;2026\u20112027\u200B",
+                "contenuto": "Dettagli",
+                "data": "2026-11-24",
+                "tipo": "Ateneo"
+              }
+            ]""",
+        )).single()
+
+        assertEquals("Bando di concorso per l’ammissione al Dottorato 2026-2027", news.title)
+        assertFalse(
+            news.title.any {
+                it == '\u00A0' || it == '\u2028' || it == '\u00AD' ||
+                    it == '\u2060' || it == '\u2011' || it == '\u034F'
+            },
+        )
+    }
+
     private fun json(raw: String) = Json.parseToJsonElement(raw.trimIndent())
 }
