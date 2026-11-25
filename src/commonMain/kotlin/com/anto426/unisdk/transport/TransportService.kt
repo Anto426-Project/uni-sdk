@@ -4,6 +4,8 @@ import com.anto426.unisdk.errors.*
 
 import com.anto426.unisdk.session.UniCredentials
 import com.anto426.unisdk.session.UniSession
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 interface TransportService {
     suspend fun openTransportSession(
@@ -12,6 +14,10 @@ interface TransportService {
     ): TransportSession
 
     suspend fun loadTransportData(session: TransportSession): TransportData
+
+    fun observeTransportData(session: TransportSession): Flow<TransportData> = flow {
+        emit(loadTransportData(session))
+    }
 
     /** Downloads the original ticket image using this transport session's authentication.
      * [source] is the ticketUrl returned by loadTransportData. No session tokens leave the SDK.

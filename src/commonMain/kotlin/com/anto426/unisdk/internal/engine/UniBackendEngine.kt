@@ -32,6 +32,8 @@ import com.anto426.unisdk.session.UniCareerProfile
 import com.anto426.unisdk.session.SessionResumeResult
 import com.anto426.unisdk.session.UniUserProfile
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
@@ -254,6 +256,16 @@ internal class UniBackendEngine(
         }
     }
 
+    override fun observeCareer(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): Flow<Career> = flow {
+        sdkCall {
+            val resolved = resolveSession(session, credentials)
+            resolved.engine.streamCareer(resolved.user).collect { emit(it) }
+        }
+    }
+
     override suspend fun loadProfessorDashboard(
         session: UniSession,
         credentials: UniCredentials,
@@ -261,6 +273,16 @@ internal class UniBackendEngine(
         return sdkCall {
             val resolved = resolveSession(session, credentials)
             return resolved.engine.fetchProfessorDashboard(resolved.user)
+        }
+    }
+
+    override fun observeProfessorDashboard(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): Flow<ProfessorDashboard> = flow {
+        sdkCall {
+            val resolved = resolveSession(session, credentials)
+            resolved.engine.streamProfessorDashboard(resolved.user).collect { emit(it) }
         }
     }
 
@@ -281,6 +303,16 @@ internal class UniBackendEngine(
         return sdkCall {
             val resolved = resolveSession(session, credentials)
             return resolved.engine.fetchExamRounds(resolved.user)
+        }
+    }
+
+    override fun observeExamRounds(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): Flow<List<ExamRound>> = flow {
+        sdkCall {
+            val resolved = resolveSession(session, credentials)
+            resolved.engine.streamExamRounds(resolved.user).collect { emit(it) }
         }
     }
 
@@ -354,6 +386,13 @@ internal class UniBackendEngine(
         return sdkCall {
             val connection = transportSessionVault.resolve(session)
             return connection.engine.fetchTransportData(connection.sessionHandle)
+        }
+    }
+
+    override fun observeTransportData(session: TransportSession): Flow<TransportData> = flow {
+        sdkCall {
+            val connection = transportSessionVault.resolve(session)
+            connection.engine.streamTransportData(connection.sessionHandle).collect { emit(it) }
         }
     }
 
@@ -503,6 +542,20 @@ internal class UniBackendEngine(
         return sdkCall {
             val resolved = resolveSession(session, credentials)
             return resolved.engine.fetchUniversityNews(resolved.user)
+        }
+    }
+
+    override fun observeUniversityNews(
+        session: UniSession,
+        credentials: UniCredentials,
+        includeArchives: Boolean,
+    ): Flow<List<UniversityNews>> = flow {
+        sdkCall {
+            val resolved = resolveSession(session, credentials)
+            resolved.engine.streamUniversityNews(
+                user = resolved.user,
+                includeArchives = includeArchives,
+            ).collect { emit(it) }
         }
     }
 

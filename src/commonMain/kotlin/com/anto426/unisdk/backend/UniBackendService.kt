@@ -22,6 +22,8 @@ import com.anto426.unisdk.session.UniCredentials
 import com.anto426.unisdk.session.UniSession
 import com.anto426.unisdk.session.UniSessionTicket
 import com.anto426.unisdk.transport.TransportService
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 interface UniBackendService : TransportService {
     suspend fun login(
@@ -40,13 +42,28 @@ interface UniBackendService : TransportService {
     suspend fun revokeSessionTicket(ticket: UniSessionTicket) {}
 
     suspend fun loadCareer(session: UniSession, credentials: UniCredentials): Career
+    fun observeCareer(session: UniSession, credentials: UniCredentials): Flow<Career> = flow {
+        emit(loadCareer(session, credentials))
+    }
     suspend fun loadStudyPlan(session: UniSession, credentials: UniCredentials): StudyPlan
     suspend fun loadProfessorDashboard(
         session: UniSession,
         credentials: UniCredentials,
     ): ProfessorDashboard
+    fun observeProfessorDashboard(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): Flow<ProfessorDashboard> = flow {
+        emit(loadProfessorDashboard(session, credentials))
+    }
 
     suspend fun loadExamRounds(session: UniSession, credentials: UniCredentials): List<ExamRound>
+    fun observeExamRounds(
+        session: UniSession,
+        credentials: UniCredentials,
+    ): Flow<List<ExamRound>> = flow {
+        emit(loadExamRounds(session, credentials))
+    }
     suspend fun loadCourseSyllabus(
         session: UniSession,
         credentials: UniCredentials,
@@ -139,6 +156,13 @@ interface UniBackendService : TransportService {
         session: UniSession,
         credentials: UniCredentials,
     ): List<UniversityNews>
+    fun observeUniversityNews(
+        session: UniSession,
+        credentials: UniCredentials,
+        includeArchives: Boolean = true,
+    ): Flow<List<UniversityNews>> = flow {
+        emit(loadUniversityNews(session, credentials))
+    }
 
     suspend fun loadUniversityContacts(
         session: UniSession,
