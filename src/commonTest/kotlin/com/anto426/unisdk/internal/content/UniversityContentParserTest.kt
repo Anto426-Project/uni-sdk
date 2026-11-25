@@ -19,12 +19,24 @@ import com.anto426.unisdk.internal.update.*
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondOk
+import io.ktor.http.HttpHeaders
+import io.ktor.http.content.TextContent
+import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -302,6 +314,119 @@ class UniversityContentParserTest {
                     it == '\u2060' || it == '\u2011' || it == '\u034F'
             },
         )
+    }
+
+    @Test
+    fun streamUniversityNewsEmitsIncrementallyAsEachSourceRespondsAndMergesRicherFields() = runTest {
+        val headers = headersOf(HttpHeaders.ContentType, "application/json")
+        val user = BackendUser(
+            id = "u1",
+            displayName = "Test User",
+            degreeName = "CS",
+            isGuest = false,
+            token = "local-session-token",
+            username = "student",
+            password = "secret-password",
+        )
+        val releasePrimary = CompletableDeferred<Unit>()
+        val releaseArchive = CompletableDeferred<Unit>()
+        val client = HttpClient(MockEngine { request ->
+            val bodyText = (request.body as? TextContent)?.text.orEmpty()
+            val bodyJson = runCatching { Json.parseToJsonElement(bodyText).jsonObject }.getOrNull()
+            val serviceId = bodyJson?.get("id_servizio")?.jsonPrimitive?.intOrNull
+                ?: bodyJson?.get("service")?.jsonPrimitive?.intOrNull
+                ?: bodyJson?.get("idServizio")?.jsonPrimitive?.intOrNull
+                ?: bodyJson?.get("id")?.jsonPrimitive?.intOrNull
+                ?: request.url.parameters["service"]?.toIntOrNull()
+                ?: request.url.parameters["idServizio"]?.toIntOrNull()
+            when (serviceId) {
+                SyncServiceId.LATEST_NEWS -> respond(
+                    """{"data":[{"id":"n-1","titolo":"Avviso Ateneo","contenuto":"Breve","data":"2026-11-25"}]}""",
+                    headers = headers,
+                )
+                SyncServiceId.NEWS -> {
+                    releasePrimary.await()
+                    respond(
+                        """{"data":[
+                            {"id":"n-1","titolo":"Avviso Ateneo","contenuto":"Contenuto completo e dettagliato","data":"2026-11-25"},
+                            {"id":"n-2","titolo":"Secondo Avviso","contenuto":"Testo 2","data":"2026-11-24"}
+                        ]}""",
+                        headers = headers,
+                    )
+                }
+                SyncServiceId.NEWS_ARCHIVE_UNIVERSITY -> {
+                    releaseArchive.await()
+                    respond(
+                        """{"data":[{"id":"n-3","titolo":"Avviso Archivio","contenuto":"Archivio","data":"2026-11-01"}]}""",
+                        headers = headers,
+                    )
+                }
+                else -> respond("""{"data":[]}""", headers = headers)
+            }
+        })
+        try {
+            val emissions = mutableListOf<List<UniversityNews>>()
+            withContext(Dispatchers.Default) {
+                UniBackendEngine(client).streamUniversityNews(user).collect { batch ->
+                    emissions += batch
+                    if (batch.any { it.id == "n-1" }) releasePrimary.complete(Unit)
+                    if (batch.any { it.id == "n-2" }) releaseArchive.complete(Unit)
+                }
+            }
+            assertEquals(3, emissions.size, "Expected 3 progressive emissions, got ${emissions.size}: $emissions")
+            val finalNews = emissions.last()
+            assertEquals(setOf("n-1", "n-2", "n-3"), finalNews.mapNotNull { it.id }.toSet())
+            val mergedFirst = finalNews.first { it.id == "n-1" }
+            assertEquals("Contenuto completo e dettagliato", mergedFirst.content)
+            assertEquals("Ateneo", mergedFirst.category)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun streamUniversityNewsWithoutArchivesSkipsArchiveEndpointsForFastLiveRefresh() = runTest {
+        val headers = headersOf(HttpHeaders.ContentType, "application/json")
+        val user = BackendUser(
+            id = "u1",
+            displayName = "Test User",
+            degreeName = "CS",
+            isGuest = false,
+            token = "local-session-token",
+            username = "student",
+            password = "secret-password",
+        )
+        val requestedLock = Mutex()
+        val requestedServices = mutableListOf<Int>()
+        val client = HttpClient(MockEngine { request ->
+            val bodyText = (request.body as? TextContent)?.text.orEmpty()
+            val bodyJson = runCatching { Json.parseToJsonElement(bodyText).jsonObject }.getOrNull()
+            val serviceId = bodyJson?.get("id_servizio")?.jsonPrimitive?.intOrNull ?: -1
+            requestedLock.withLock { requestedServices += serviceId }
+            when (serviceId) {
+                SyncServiceId.LATEST_NEWS -> respond(
+                    """{"data":[{"id":"n-live","titolo":"Notizia live","contenuto":"Testo live","data":"2026-11-25"}]}""",
+                    headers = headers,
+                )
+                else -> respond("""{"data":[]}""", headers = headers)
+            }
+        })
+        try {
+            val emissions = mutableListOf<List<UniversityNews>>()
+            withContext(Dispatchers.Default) {
+                UniBackendEngine(client).streamUniversityNews(user, includeArchives = false).collect { batch ->
+                    emissions += batch
+                }
+            }
+            assertEquals(listOf("n-live"), emissions.last().map { it.id })
+            assertFalse(SyncServiceId.NEWS_ARCHIVE_UNIVERSITY in requestedServices)
+            assertFalse(SyncServiceId.NEWS_ARCHIVE_DEPARTMENT in requestedServices)
+            assertFalse(SyncServiceId.NEWS_ARCHIVE_COURSE in requestedServices)
+            assertTrue(SyncServiceId.LATEST_NEWS in requestedServices)
+            assertTrue(SyncServiceId.NEWS in requestedServices)
+        } finally {
+            client.close()
+        }
     }
 
     private fun json(raw: String) = Json.parseToJsonElement(raw.trimIndent())
