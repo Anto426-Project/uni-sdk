@@ -19,42 +19,55 @@ import com.anto426.unisdk.internal.update.*
 
 import com.anto426.unisdk.errors.*
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
 
-internal suspend fun UniBackendEngine.fetchCareer(user: BackendUser): Career {
+internal suspend fun UniBackendEngine.fetchCareer(user: BackendUser): Career =
+    streamCareer(user).last()
+
+internal fun UniBackendEngine.streamCareer(user: BackendUser): Flow<Career> = flow {
     val matId =
         user.matId
             ?: throw UniSdkException(
                 localized(Res.string.backend_mat_id_missing)
             )
-    val averagesJson =
-        getAcademicJson(
-            endpointTemplate = ApiConfig.gradeAveragesEndpoint,
-            user = user,
-            pathParams = mapOf("matId" to matId),
-        )
-    val linesJson =
-        getAcademicJson(
-            endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
-            user = user,
-            pathParams = mapOf("matId" to matId),
-        )
+    val (averagesJson, linesJson, initialCfuTarget) = coroutineScope {
+        val averagesDeferred = async {
+            getAcademicJson(
+                endpointTemplate = ApiConfig.gradeAveragesEndpoint,
+                user = user,
+                pathParams = mapOf("matId" to matId),
+            )
+        }
+        val linesDeferred = async {
+            getAcademicJson(
+                endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
+                user = user,
+                pathParams = mapOf("matId" to matId),
+            )
+        }
+        val cfuTargetDeferred = async {
+            optionalRemoteValue { extractCfuTarget(user) }?.takeIf { it > 0 }
+        }
+        Triple(averagesDeferred.await(), linesDeferred.await(), cfuTargetDeferred.await())
+    }
 
     val averageObject = selectCareerAveragesObject(averagesJson)
     val lineItems = extractObjects(linesJson)
     val exams = lineItems.mapNotNull { toCareerExam(it) }
-    val acquiredCfu =
-        extractAcquiredCfu(lineItems)
-            ?: optionalRemoteValue { extractAcquiredCfuFromStudyPlan(user) }
+    val acquiredCfuFromLines = extractAcquiredCfu(lineItems)
 
-    val cfuTarget =
-        optionalRemoteValue { extractCfuTarget(user) }?.takeIf { it > 0 }
-            ?: optionalRemoteValue { extractCfuTargetFromStudyPlan(user) }
-                ?.takeIf { it > 0 }
-
-    val cfuFromAverages =
+    val cfuFromAveragesInitial =
         parseLikelyCfu(
             averageObject?.firstString(
                 "cfuAcquisiti",
@@ -68,9 +81,8 @@ internal suspend fun UniBackendEngine.fetchCareer(user: BackendUser): Career {
                 "cfuTot",
                 "cfuAcq",
             ),
-            cfuTarget = cfuTarget,
+            cfuTarget = initialCfuTarget,
         )
-    val cfuValue = acquiredCfu ?: cfuFromAverages
     val averageValue = resolveCareerAverage(averageObject, lineItems)
     val degreeBaseValue = resolveCareerDegreeBase(averageObject, averageValue)
     val currentYear =
@@ -101,24 +113,62 @@ internal suspend fun UniBackendEngine.fetchCareer(user: BackendUser): Career {
             "aaImmatricolazione",
             "aa_immatricolazione",
         )
+    val status =
+        averageObject?.firstString(
+            "statoCarriera",
+            "stato_carriera",
+            "stato",
+            "careerStatus",
+        )
+            ?: localized(Res.string.backend_career_status_regular)
 
-    return Career(
+    val initialCareer = Career(
         average = averageValue ?: "-",
         degreeBase = degreeBaseValue,
-        cfu = cfuValue?.toString() ?: "-",
-        cfuTarget = cfuTarget,
+        cfu = (acquiredCfuFromLines ?: cfuFromAveragesInitial)?.toString() ?: "-",
+        cfuTarget = initialCfuTarget,
         year = currentYear ?: "-",
         enrollmentDate = enrollmentDate,
-        status =
-            averageObject?.firstString(
-                "statoCarriera",
-                "stato_carriera",
-                "stato",
-                "careerStatus",
-            )
-                ?: localized(Res.string.backend_career_status_regular),
+        status = status,
         exams = exams,
     )
+    emit(initialCareer)
+
+    val needsStudyPlanFallback = acquiredCfuFromLines == null || initialCfuTarget == null
+    if (!needsStudyPlanFallback) return@flow
+
+    val (resolvedAcquiredCfu, resolvedCfuTarget) = coroutineScope {
+        val acquiredDeferred = async {
+            acquiredCfuFromLines ?: optionalRemoteValue { extractAcquiredCfuFromStudyPlan(user) }
+        }
+        val targetDeferred = async {
+            initialCfuTarget ?: optionalRemoteValue { extractCfuTargetFromStudyPlan(user) }?.takeIf { it > 0 }
+        }
+        acquiredDeferred.await() to targetDeferred.await()
+    }
+    val cfuFromAveragesFinal =
+        parseLikelyCfu(
+            averageObject?.firstString(
+                "cfuAcquisiti",
+                "cfu_acquisiti",
+                "cfu",
+                "totCfu",
+                "tot_cfu",
+                "crediti",
+                "cfuTotali",
+                "cfu_totali",
+                "cfuTot",
+                "cfuAcq",
+            ),
+            cfuTarget = resolvedCfuTarget,
+        )
+    val finalCareer = initialCareer.copy(
+        cfu = (resolvedAcquiredCfu ?: cfuFromAveragesFinal)?.toString() ?: "-",
+        cfuTarget = resolvedCfuTarget,
+    )
+    if (finalCareer != initialCareer) {
+        emit(finalCareer)
+    }
 }
 
 internal suspend fun UniBackendEngine.fetchStudyPlan(user: BackendUser): StudyPlan {
@@ -133,7 +183,11 @@ internal suspend fun UniBackendEngine.fetchStudyPlan(user: BackendUser): StudyPl
 
 internal suspend fun UniBackendEngine.fetchExamRounds(
     user: BackendUser,
-): List<ExamRound> {
+): List<ExamRound> = streamExamRounds(user).last()
+
+internal fun UniBackendEngine.streamExamRounds(
+    user: BackendUser,
+): Flow<List<ExamRound>> = channelFlow {
     val matId =
         user.matId
             ?: throw UniSdkException(
@@ -146,13 +200,6 @@ internal suspend fun UniBackendEngine.fetchExamRounds(
             pathParams = mapOf("matId" to matId),
             queryParams = mapOf("q" to "APPELLI_PRENOTABILI_E_FUTURI"),
         )
-    val bookedPayloads = listOf(
-        BookedPayloadSnapshot(
-            payload = loadConfirmedExamReservations(user, matId),
-            strictBooked = true,
-        ),
-    )
-
     val available =
         extractObjectsDeep(availableJson)
             .mapNotNull { item ->
@@ -162,16 +209,26 @@ internal suspend fun UniBackendEngine.fetchExamRounds(
                     fallbackCdsId = user.cdsId,
                 )
             }
+    var lastEmitted: List<ExamRound>? = null
+    if (available.isNotEmpty()) {
+        val initialAvailable = mergeExamRoundSnapshots(available)
+        lastEmitted = initialAvailable
+        send(initialAvailable)
+    }
+
+    val bookedPayloads = listOf(
+        BookedPayloadSnapshot(
+            payload = loadConfirmedExamReservations(user, matId),
+            strictBooked = true,
+        ),
+    )
+
     val confirmedBookedParams =
         resolveConfirmedBookedExamRoundParams(
             bookedPayloads.map { snapshot -> snapshot.payload to snapshot.strictBooked },
         )
     val confirmedBookedKeys = confirmedBookedParams.map(::bookedExamRoundParamKey).toSet()
 
-    val bookedFromInfo =
-        confirmedBookedParams.mapNotNull { params ->
-            optionalRemoteValue { loadBookedExamRoundFromInfo(user, params) }
-        }
     val bookedFallback =
         bookedPayloads
             .flatMap { snapshot ->
@@ -193,9 +250,38 @@ internal suspend fun UniBackendEngine.fetchExamRounds(
                     )
                 }
             }
-    val booked = mergeExamRoundSnapshots(bookedFromInfo + bookedFallback)
 
-    return mergeExamRoundSnapshots(booked + available)
+    val mergedWithFallback = mergeExamRoundSnapshots(bookedFallback + available)
+    if (mergedWithFallback != lastEmitted) {
+        lastEmitted = mergedWithFallback
+        send(mergedWithFallback)
+    }
+
+    if (confirmedBookedParams.isEmpty()) return@channelFlow
+
+    val lock = Mutex()
+    val bookedFromInfo = mutableListOf<ExamRound>()
+    coroutineScope {
+        confirmedBookedParams.forEach { params ->
+            launch {
+                val detail = optionalRemoteValue { loadBookedExamRoundFromInfo(user, params) } ?: return@launch
+                val nextSnapshot = lock.withLock {
+                    bookedFromInfo += detail
+                    val booked = mergeExamRoundSnapshots(bookedFromInfo + bookedFallback)
+                    val merged = mergeExamRoundSnapshots(booked + available)
+                    if (merged != lastEmitted) {
+                        lastEmitted = merged
+                        merged
+                    } else {
+                        null
+                    }
+                }
+                if (nextSnapshot != null) {
+                    send(nextSnapshot)
+                }
+            }
+        }
+    }
 }
 
 private data class BookedPayloadSnapshot(
