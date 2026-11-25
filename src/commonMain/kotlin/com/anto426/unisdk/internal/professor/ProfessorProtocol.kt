@@ -19,45 +19,83 @@ import com.anto426.unisdk.internal.update.*
 
 import com.anto426.unisdk.errors.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonNull
 
 internal suspend fun UniBackendEngine.fetchProfessorDashboard(
     user: BackendUser,
-): ProfessorDashboard = coroutineScope {
+): ProfessorDashboard = streamProfessorDashboard(user).last()
+
+internal fun UniBackendEngine.streamProfessorDashboard(
+    user: BackendUser,
+): Flow<ProfessorDashboard> = channelFlow {
     require(user.activeCareerType == CareerType.PROFESSOR) {
         UniSdkErrorCode.PROFESSOR_PROFILE_REQUIRED.value
     }
 
-    val teachings = async { loadProfessorSection(user, ProfessorSection.TEACHINGS) }
-    val examRounds = async { loadProfessorSection(user, ProfessorSection.EXAM_ROUNDS) }
-    val theses = async { loadProfessorSection(user, ProfessorSection.THESES) }
-    val reports = async { loadProfessorSection(user, ProfessorSection.REPORTS) }
-    val courses = async { loadProfessorSection(user, ProfessorSection.COURSES_OF_STUDY) }
-    val resolvedTeachings = teachings.await()
-    val resolvedExamRounds = examRounds.await()
-    val resolvedTheses = theses.await()
-    val resolvedReports = reports.await()
-    val resolvedCourses = courses.await()
-    val results = listOf(resolvedTeachings, resolvedExamRounds, resolvedTheses, resolvedReports, resolvedCourses)
-    if (results.all(ProfessorSectionResult::isFailure)) {
-        throw checkNotNull(results.firstNotNullOfOrNull(ProfessorSectionResult::error))
-    }
-    ProfessorDashboard(
-        teachings = resolvedTeachings.items,
-        examRounds = resolvedExamRounds.items,
-        theses = resolvedTheses.items,
-        reports = resolvedReports.items,
-        coursesOfStudy = resolvedCourses.items,
+    val sections = listOf(
+        ProfessorSection.TEACHINGS,
+        ProfessorSection.EXAM_ROUNDS,
+        ProfessorSection.THESES,
+        ProfessorSection.REPORTS,
+        ProfessorSection.COURSES_OF_STUDY,
+    )
+    val lock = Mutex()
+    val resultsBySection = linkedMapOf<ProfessorSection, ProfessorSectionResult>()
+    var lastEmitted: ProfessorDashboard? = null
+
+    fun buildDashboard(): ProfessorDashboard = ProfessorDashboard(
+        teachings = resultsBySection[ProfessorSection.TEACHINGS]?.items.orEmpty(),
+        examRounds = resultsBySection[ProfessorSection.EXAM_ROUNDS]?.items.orEmpty(),
+        theses = resultsBySection[ProfessorSection.THESES]?.items.orEmpty(),
+        reports = resultsBySection[ProfessorSection.REPORTS]?.items.orEmpty(),
+        coursesOfStudy = resultsBySection[ProfessorSection.COURSES_OF_STUDY]?.items.orEmpty(),
         unavailableSections = buildSet {
-            if (resolvedTeachings.isFailure) add(ProfessorSection.TEACHINGS)
-            if (resolvedExamRounds.isFailure) add(ProfessorSection.EXAM_ROUNDS)
-            if (resolvedTheses.isFailure) add(ProfessorSection.THESES)
-            if (resolvedReports.isFailure) add(ProfessorSection.REPORTS)
-            if (resolvedCourses.isFailure) add(ProfessorSection.COURSES_OF_STUDY)
+            sections.forEach { section ->
+                if (resultsBySection[section]?.isFailure == true) add(section)
+            }
         },
     )
+
+    coroutineScope {
+        sections.forEach { section ->
+            launch {
+                val result = loadProfessorSection(user, section)
+                val snapshot = lock.withLock {
+                    resultsBySection[section] = result
+                    if (!result.isFailure) {
+                        val candidate = buildDashboard()
+                        if (candidate != lastEmitted) {
+                            lastEmitted = candidate
+                            candidate
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                }
+                if (snapshot != null) {
+                    send(snapshot)
+                }
+            }
+        }
+    }
+
+    val finalResults = sections.mapNotNull { resultsBySection[it] }
+    if (finalResults.size == sections.size && finalResults.all(ProfessorSectionResult::isFailure)) {
+        throw checkNotNull(finalResults.firstNotNullOfOrNull(ProfessorSectionResult::error))
+    }
+    val finalDashboard = buildDashboard()
+    if (finalDashboard != lastEmitted) {
+        send(finalDashboard)
+    }
 }
 
 private suspend fun UniBackendEngine.loadProfessorSection(

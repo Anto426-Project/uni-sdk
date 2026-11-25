@@ -27,10 +27,17 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.last
 
 internal suspend fun UniBackendEngine.fetchTransportData(
     sessionHandle: String,
-): TransportData {
+): TransportData = streamTransportData(sessionHandle).last()
+
+internal fun UniBackendEngine.streamTransportData(
+    sessionHandle: String,
+): Flow<TransportData> = flow {
     val sessionCookie = sessionHandle
     val normalizedSessionCookie = normalizedTransportSessionCookie(sessionCookie)
     transportDeleteUrlByBookingId.clear()
@@ -81,6 +88,55 @@ internal suspend fun UniBackendEngine.fetchTransportData(
             )
     val bookingsByRoute = linkedMapOf<String, List<TransportBooking>>()
 
+    fun buildSnapshot(): TransportData {
+        val bookings =
+            bookingsByRoute.values
+                .flatten()
+                .distinctBy { booking -> booking.id }
+
+        val finalRouteCandidates =
+            (
+                enrichedRouteCandidates +
+                        bookings.mapNotNull { booking ->
+                            val routeCode = booking.routeCode.trim().takeIf { it.isNotBlank() }
+                                ?: return@mapNotNull null
+                            TransportRouteOption(
+                                code = routeCode,
+                                label = routeCodeToLabel(routeCode),
+                            )
+                        }
+                )
+                .distinctBy { it.code.lowercase() }
+
+        val effectiveRoute =
+            if (selectedRoute.code.isBlank() && finalRouteCandidates.isNotEmpty()) {
+                finalRouteCandidates.first()
+            } else {
+                selectedRoute
+            }
+
+        return TransportData(
+            routeLabel =
+                effectiveRoute.label.ifBlank {
+                    routeCodeToLabel(effectiveRoute.code)
+                },
+            routeCode = effectiveRoute.code,
+            availableRoutes =
+                finalRouteCandidates.map { option ->
+                    TransportRoute(
+                        code = option.code,
+                        label =
+                            option.label.ifBlank {
+                                routeCodeToLabel(option.code)
+                            },
+                    )
+                },
+            bookings = bookings,
+            totalCount = bookings.size,
+        )
+    }
+
+    var lastEmitted: TransportData? = null
     for (candidate in enrichedRouteCandidates) {
         val parsed =
             fetchTransportBookingsForRoute(
@@ -93,51 +149,18 @@ internal suspend fun UniBackendEngine.fetchTransportData(
             if (selectedRoute.code.isBlank() || bookingsByRoute.size == 1) {
                 selectedRoute = candidate
             }
+            val snapshot = buildSnapshot()
+            if (snapshot != lastEmitted) {
+                lastEmitted = snapshot
+                emit(snapshot)
+            }
         }
     }
 
-    val bookings =
-        bookingsByRoute.values
-            .flatten()
-            .distinctBy { booking -> booking.id }
-
-    val finalRouteCandidates =
-        (
-            enrichedRouteCandidates +
-                    bookings.mapNotNull { booking ->
-                        val routeCode = booking.routeCode.trim().takeIf { it.isNotBlank() }
-                            ?: return@mapNotNull null
-                        TransportRouteOption(
-                            code = routeCode,
-                            label = routeCodeToLabel(routeCode),
-                        )
-                    }
-            )
-            .distinctBy { it.code.lowercase() }
-
-    if (selectedRoute.code.isBlank() && finalRouteCandidates.isNotEmpty()) {
-        selectedRoute = finalRouteCandidates.first()
+    val finalSnapshot = buildSnapshot()
+    if (finalSnapshot != lastEmitted) {
+        emit(finalSnapshot)
     }
-
-    return TransportData(
-        routeLabel =
-            selectedRoute.label.ifBlank {
-                routeCodeToLabel(selectedRoute.code)
-            },
-        routeCode = selectedRoute.code,
-        availableRoutes =
-            finalRouteCandidates.map { option ->
-                TransportRoute(
-                    code = option.code,
-                    label =
-                        option.label.ifBlank {
-                            routeCodeToLabel(option.code)
-                        },
-                )
-            },
-        bookings = bookings,
-        totalCount = bookings.size,
-    )
 }
 
 internal suspend fun UniBackendEngine.fetchTransportBookingsForRoute(
