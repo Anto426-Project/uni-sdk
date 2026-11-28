@@ -1,4 +1,4 @@
-package com.anto426.unisdk.transport
+package com.anto426.unisdk.model
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -1,4 +1,4 @@
-package com.anto426.unisdk.transport
+package com.anto426.unisdk.model
 
 /** Direction-aware route name derived from the portal label without changing its booking code. */
 data class TransportRouteDisplay(
