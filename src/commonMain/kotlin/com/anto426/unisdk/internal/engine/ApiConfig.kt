@@ -1,103 +1,103 @@
 package com.anto426.unisdk.internal.engine
 
-import com.anto426.unisdk.backend.*
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.network.*
-import com.anto426.unisdk.internal.session.*
-import com.anto426.unisdk.internal.academic.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.profile.*
-import com.anto426.unisdk.internal.survey.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-import com.anto426.unisdk.internal.update.*
-
 internal object ApiConfig {
     // Library / Sebina CAS origin. Credentials and cookies stay within this HTTPS origin.
     const val libraryBase = "https://opac.regione.molise.it"
     // The library CAS backend can take over a minute to validate university credentials.
     const val libraryLoginTimeoutMillis = 90_000L
 
-    // App Base URLs
-    const val appBase = "https://app.unimol.it/3_0/api"
-    const val imagesBaseUrl = "https://app.unimol.it/3_0/img/"
-    const val examReservationEndpoint = "https://app.unimol.it/3_0/rest-api/prenotaAppello.php"
-
-    // Cineca Base URLs
-    const val cinecaBase = "https://unimol.esse3.cineca.it/e3rest/api"
+    // UniMol 4.0.0 API v1 Base & Wire Protocol v2 Headers
+    const val appOrigin = "https://app.unimol.it"
+    const val apiV1Base = "$appOrigin/api/v1"
     const val courseCatalogueBase = "https://unimol.coursecatalogue.cineca.it"
-    const val taxesEndpoint = "$cinecaBase/tasse-service-v1/lista-fatture"
-    const val gradeAveragesEndpoint = "$cinecaBase/libretto-service-v2/libretti/{matId}/medie"
-    const val academicRecordLinesEndpoint = "$cinecaBase/libretto-service-v2/libretti/{matId}/righe"
-    const val courseSyllabusEndpoint =
-        "$cinecaBase/libretto-service-v2/libretti/{matId}/righe/{adsceId}/syllabus/AD"
-    const val examRoundsEndpoint = "$cinecaBase/libretto-service-v2/libretti/{matId}/appelli"
-    const val bookedExamReservationsEndpoint = "$cinecaBase/calesa-service-v1/prenotazioni/{matId}"
-    const val bookedExamDetailsEndpoint =
-        "$cinecaBase/calesa-service-v1/appelli/{cdsId}/{adId}/{appId}"
-    const val studyPlanMetadataEndpoint = "$cinecaBase/piani-service-v1/piani/{stuId}"
-    const val completeStudyPlanEndpoint = "$cinecaBase/piani-service-v1/piani/{stuId}/{pianoId}"
-    const val courseCreditRequirementsEndpoint = "$cinecaBase/struttura-service-v1/corsi/{cdsId}/ordinamenti"
-    const val studentBadgeEndpoint = "$cinecaBase/badge-service-v1/badges"
-    const val offersEndpoint = "$cinecaBase/offerta-service-v1/offerte"
-    const val courseTeachingStaffEndpoint =
-        "$cinecaBase/offerta-service-v1/offerte/{aaOffId}/{cdsOffId}/docentiPerUD"
-    const val surveyStatusEndpoint =
-        "$cinecaBase/questionari-service-v1/questionari/libretto/{matId}"
 
-    // Sync Proxy Base URLs
-    const val syncProxyBase = "https://sync.faufas.it/api/v1"
-    const val surveyListProxyEndpoint = "$syncProxyBase/surveys"
-    const val surveyFirstPageProxyEndpoint = "$syncProxyBase/surveys/{courseId}"
-    const val surveyCompilationStatusProxyEndpoint = "$syncProxyBase/surveys/status/"
-    const val surveySaveProxyEndpoint = "$syncProxyBase/surveys/save/{courseId}"
-    const val notificationTokenProxyEndpoint = "$syncProxyBase/notificationToken"
+    const val sessionProtocolHeader = "X-Session-Protocol"
+    const val sessionProtocolVersion = "2"
+    const val appVersionHeader = "X-App-Version"
+    const val appPlatformHeader = "X-App-Platform"
+    const val protocolAppVersion = "4.0.0"
 
-    // Transport URLs
-    const val transportBase = "https://trasporti.unimol.it"
-    const val transportHomeEndpoint = "$transportBase/"
-    const val transportPortalHomeEndpoint = "$transportBase/home.php"
-    const val transportLoginEndpoint = "$transportBase/login.php"
-    const val transportBookingsEndpoint = "$transportBase/table/aj_prenotazioni.php"
-    const val transportTempCreateBookingEndpoint =
-        "$transportBase/table/aj_tmp_crea_prenotazioni.php"
-    const val transportBookingsPageEndpoint = "$transportBase/prenotazioni.php"
-    const val transportTicketEndpoint = "$transportBase/vis_prenot.php"
-    const val transportCreateBookingEndpoint = "$transportBase/crea_prenotazioni.php"
-    const val transportFinalizeBookingEndpoint = "$transportBase/prenota.php"
-    const val transportCancelBookingEndpoint = "$transportBase/cancella.php"
-    const val transportDeleteBookingEndpoint = "$transportBase/elimina_prenotazione.php"
-    const val transportDeleteBookingsEndpoint = "$transportBase/elimina_prenotazioni.php"
-    const val transportRequestsEndpoint = "$transportBase/richieste.php"
+    // Session & Attestation
+    const val registrationEndpoint = "$apiV1Base/sessione/registra"
+    const val registrationAttestationBase = "$apiV1Base/sessione/attestazione"
+    const val registrationChallengeEndpoint = "$registrationAttestationBase/challenge"
+    const val renewSessionEndpoint = "$apiV1Base/sessione/rinnovaSessione"
+    const val logoutEndpoint = "$apiV1Base/sessione/disconnetti"
+    const val deleteDataEndpoint = "$apiV1Base/sessione/cancellaDati"
+    const val updateDeviceInfoEndpoint = "$apiV1Base/sessione/aggiornaDeviceInfo"
+    const val updateNotificationsTokenEndpoint = "$apiV1Base/sessione/aggiornaTokenNotifiche"
+    const val personalTopicsEndpoint = "$apiV1Base/sessione/topicNotifiche"
+    const val connectedDevicesEndpoint = "$apiV1Base/sessione/dispositivi"
 
-    // App Endpoints
-    const val syncServiceEndpoint = "$appBase/sincronizza.php"
-    const val registrationEndpoint = "$appBase/registra.php"
-    const val registrationChallengeEndpoint = "$appBase/attestation/challenge.php"
-    const val loginCheckEndpoint = "$appBase/loginCheck.php"
-    const val updateDeviceInfoEndpoint = "$appBase/aggiornaDeviceInfo.php"
-    const val updateNotificationsTokenEndpoint = "$appBase/aggiornaTokenNotifiche.php"
-    const val notificationManagerEndpoint = "$appBase/gestioneNotifica.php"
-    const val notificationTestEndpoint = "$appBase/testNotifica.php"
-    const val logoutInfoEndpoint = "$appBase/disconnetti.php"
-    const val infoCourseEndpoint = "$appBase/getInfoCorso.php"
-    const val reminderEndpoint = "$appBase/promemoria.php"
-    const val examRoundDetailEndpoint = "$appBase/dettaglioAppello.php"
-    const val sessionEndpoint = "$appBase/getSession.php"
-    const val deleteReservationEndpoint = "$appBase/cancellaPrenotazione.php"
-    const val attendanceEndpoint = "$appBase/presenze/presenzeUtente.php"
-    const val locationEndpoint = "$appBase/presenze/getLocation.php"
-    const val registerAttendanceEndpoint = "$appBase/presenze/registraPresenza.php"
+    // Career
+    const val academicRecordLinesEndpoint = "$apiV1Base/carriera/libretto"
+    const val gradeAveragesEndpoint = "$apiV1Base/carriera/medie"
+    const val taxesEndpoint = "$apiV1Base/carriera/tasse"
+    const val studyPlanMetadataEndpoint = "$apiV1Base/carriera/piani"
+    const val completeStudyPlanEndpoint = "$apiV1Base/carriera/pianoCompleto"
+    const val courseCreditRequirementsEndpoint = "$apiV1Base/carriera/ordinamenti"
+    const val courseSyllabusEndpoint = "$apiV1Base/carriera/syllabus"
+    const val courseTeachingStaffEndpoint = "$apiV1Base/carriera/docentiInsegnamento"
+    const val propaedeuticsEndpoint = "$apiV1Base/carriera/propedeuticita"
+    const val examStatisticsEndpoint = "$apiV1Base/carriera/statisticheEsami"
+    const val surveyStatusEndpoint = "$apiV1Base/carriera/questionari"
+
+    // Exams
+    const val examRoundsEndpoint = "$apiV1Base/esami/appelliDisponibili"
+    const val bookedExamReservationsEndpoint = "$apiV1Base/esami/prenotazioni"
+    const val examReservationEndpoint = "$apiV1Base/esami/prenotaAppello"
+    const val deleteReservationEndpoint = "$apiV1Base/esami/cancellaPrenotazione"
+    const val examRoundDetailEndpoint = "$apiV1Base/esami/dettaglioAppello"
+    const val cdsExamRoundsEndpoint = "$apiV1Base/esami/appelliCds"
+    const val examRoundStudentsPdfEndpoint = "$apiV1Base/esami/listaIscrittiPdf"
+    const val currentYearEndpoint = "$apiV1Base/esami/annoCorrente"
+    const val infoCourseEndpoint = "$apiV1Base/esami/getInfoCorso"
+
+    // Taxes detail & receipts
+    const val taxDetailEndpoint = "$apiV1Base/tasse/dettaglio"
+    const val taxReceiptEndpoint = "$apiV1Base/tasse/quietanza"
+
+    // Surveys (native UniMol 4.0.0)
+    const val surveysEndpoint = "$apiV1Base/questionari/elenco"
+    const val surveyCompilationEndpoint = "$apiV1Base/questionari/compilazione"
+
+    // Transport (native UniMol 4.0.0)
+    const val transportEndpoint = "$apiV1Base/trasporti/trasporti"
+    const val transportSubscriptionPdfEndpoint = "$apiV1Base/trasporti/moduloAbbonamento"
+
+    // Content & Profile
+    const val newsEndpoint = "$apiV1Base/contenuti/news"
+    const val contactsEndpoint = "$apiV1Base/contenuti/rubrica"
+    const val profilePhotoIdEndpoint = "$apiV1Base/profilo/fototessera"
+    const val customProfilePhotoEndpoint = "$apiV1Base/app/fotoProfilo"
+
+    // Attendance
+    const val attendanceEndpoint = "$apiV1Base/presenze/presenzeUtente"
+    const val locationEndpoint = "$apiV1Base/presenze/getLocation"
+    const val registerAttendanceEndpoint = "$apiV1Base/presenze/registraPresenza"
+    const val lessonsWithStudentsEndpoint = "$apiV1Base/presenze/lezioniConPresenti"
+
+    // Professor
+    const val teacherExamRoundsEndpoint = "$apiV1Base/docente/appelli"
+    const val teacherArchiveExamRoundsEndpoint = "$apiV1Base/docente/archivioAppelli"
+    const val teacherTeachingsEndpoint = "$apiV1Base/docente/insegnamenti"
+    const val teacherThesisEndpoint = "$apiV1Base/docente/tesi"
+    const val teacherReportsEndpoint = "$apiV1Base/docente/verbali"
+    const val teacherCoursesOfStudyEndpoint = "$apiV1Base/docente/corsiDiStudio"
+
+    // App Metadata & Features
+    const val preferencesEndpoint = "$apiV1Base/app/preferenze"
+    const val featuresEndpoint = "$apiV1Base/app/features"
+    const val versionStatusEndpoint = "$apiV1Base/app/versione"
+    const val lastVersionEndpoint = "$apiV1Base/app/ultimaVersione"
+    const val legalDocumentsEndpoint = "$apiV1Base/app/documentiLegali"
+    const val noticeBoardEndpoint = "$apiV1Base/app/bacheca"
+    const val documentsEndpoint = "$apiV1Base/documenti/elenco"
+    const val reminderEndpoint = "$apiV1Base/notifiche/promemoria"
 
     // GitHub & Credits
     const val githubApiBase = "https://api.github.com"
     const val creditsCreatorUsername = com.anto426.unisdk.platform.ProjectInfo.authorLogin
     const val appUpdateManifestEndpoint =
         "https://raw.githubusercontent.com/Anto426-Project/UniappUpstream/refs/heads/main/update.json"
-
 }

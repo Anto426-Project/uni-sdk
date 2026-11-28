@@ -4,11 +4,19 @@ import com.anto426.unisdk.internal.engine.UniBackendEngine
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+internal fun JsonObjectBuilder.putNumericOrString(key: String, raw: String) {
+    val clean = raw.trim()
+    val numeric = clean.toLongOrNull()
+    if (numeric != null) put(key, numeric) else put(key, clean)
+}
 
 internal fun UniBackendEngine.parseJson(raw: String): JsonElement? {
     if (raw.isBlank()) {

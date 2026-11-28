@@ -1,70 +1,44 @@
 package com.anto426.unisdk.internal.network
 
-import com.anto426.unisdk.backend.*
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.engine.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.session.*
-import com.anto426.unisdk.internal.academic.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.profile.*
-import com.anto426.unisdk.internal.survey.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-import com.anto426.unisdk.internal.update.*
-
-import com.anto426.unisdk.errors.*
-
-import com.anto426.unisdk.transport.TransportBooking
-import com.anto426.unisdk.platform.APP_CHANNEL_STABLE
-import com.anto426.unisdk.platform.APP_TRACK_DEBUG
-import com.anto426.unisdk.platform.APP_TRACK_RELEASE
-import com.anto426.unisdk.platform.currentAppVersionName
-import com.anto426.unisdk.platform.cachePushSessionToken
-import com.anto426.unisdk.platform.currentDeviceAuthorizationUid
-import com.anto426.unisdk.platform.currentDeviceModelName
+import com.anto426.unisdk.errors.UniSdkErrorCode
+import com.anto426.unisdk.errors.UniSdkException
+import com.anto426.unisdk.internal.engine.ApiConfig
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import com.anto426.unisdk.internal.engine.UniBackendEngine.HttpJsonResponse
+import com.anto426.unisdk.internal.logging.AppLog
+import com.anto426.unisdk.internal.session.BackendUser
+import com.anto426.unisdk.internal.session.renewSessionToken
+import com.anto426.unisdk.internal.session.resolveActiveToken
 import com.anto426.unisdk.platform.currentEpochMillis
 import com.anto426.unisdk.platform.currentOsVersionLabel
-import com.anto426.unisdk.platform.currentPushNotificationsToken
-import io.ktor.client.plugins.HttpRequestTimeoutException
-import io.ktor.client.plugins.cookies.cookies
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
-import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
-import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
-import io.ktor.http.URLBuilder
-import io.ktor.http.Url
-import io.ktor.http.encodeURLParameter
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.number
-import kotlinx.datetime.toLocalDateTime
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlin.io.encoding.Base64
-import kotlin.math.abs
 
-private const val CINECA_REQUEST_MAX_ATTEMPTS = 2
-private const val CINECA_REQUEST_RETRY_DELAY_MILLIS = 350L
+internal fun resolveAppPlatformHeaderValue(): String {
+    val osLabel = currentOsVersionLabel()?.trim().orEmpty()
+    return if (osLabel.startsWith("ios", ignoreCase = true)) "ios" else "android"
+}
+
+private fun HttpRequestBuilder.applyUniMolV1Headers(bearerToken: String? = null) {
+    header(HttpHeaders.Accept, ContentType.Application.Json.toString())
+    header(ApiConfig.sessionProtocolHeader, ApiConfig.sessionProtocolVersion)
+    header(ApiConfig.appVersionHeader, ApiConfig.protocolAppVersion)
+    header(ApiConfig.appPlatformHeader, resolveAppPlatformHeaderValue())
+    if (!bearerToken.isNullOrBlank()) {
+        header(HttpHeaders.Authorization, "Bearer $bearerToken")
+    }
+}
 
 internal suspend fun UniBackendEngine.getPublicJson(url: String): JsonElement? {
     val response =
@@ -80,16 +54,15 @@ internal suspend fun UniBackendEngine.getPublicJson(url: String): JsonElement? {
     return parseJson(response.bodyAsText())
 }
 
-internal suspend fun UniBackendEngine.postJson(
+/** Sends a JSON POST to a UniMol 4.0.0 `/api/v1` endpoint without Bearer token (e.g. registration, challenge, session renewal). */
+internal suspend fun UniBackendEngine.postV1Public(
     url: String,
-    payload: JsonObject
+    payload: JsonObject = buildJsonObject {},
 ): HttpJsonResponse {
     val response =
         client.post(url) {
-            header(
-                HttpHeaders.ContentType,
-                ContentType.Application.Json.toString()
-            )
+            header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+            applyUniMolV1Headers(bearerToken = null)
             setBody(payload.toString())
         }
     val body = response.bodyAsText()
@@ -100,19 +73,11 @@ internal suspend fun UniBackendEngine.postJson(
     )
 }
 
-internal suspend fun UniBackendEngine.putJson(
-    url: String,
-    payload: JsonObject,
-    headers: Map<String, String> = emptyMap(),
-): HttpJsonResponse {
+/** Sends a GET to a UniMol 4.0.0 `/api/v1` public endpoint (e.g. annoCorrente, versione). */
+internal suspend fun UniBackendEngine.getV1Public(url: String): HttpJsonResponse {
     val response =
-        client.put(url) {
-            header(
-                HttpHeaders.ContentType,
-                ContentType.Application.Json.toString()
-            )
-            headers.forEach { (key, value) -> header(key, value) }
-            setBody(payload.toString())
+        client.get(url) {
+            applyUniMolV1Headers(bearerToken = null)
         }
     val body = response.bodyAsText()
     return HttpJsonResponse(
@@ -122,38 +87,107 @@ internal suspend fun UniBackendEngine.putJson(
     )
 }
 
-internal suspend fun UniBackendEngine.getSyncJson(
+/**
+ * Sends an authenticated JSON POST to a UniMol 4.0.0 `/api/v1` endpoint.
+ *
+ * Per UniMol 4.0.0 wire protocol v2:
+ * - `token` is stripped from the JSON body and sent as `Authorization: Bearer <token>`.
+ * - Sends `X-Session-Protocol: 2`, `X-App-Version: 4.0.0`, `X-App-Platform`.
+ * - Automatically handles HTTP 401 `TOKEN_EXPIRED` (`-14`) by renewing via `/sessione/rinnovaSessione`
+ *   and retrying once with the fresh token.
+ */
+internal suspend fun UniBackendEngine.postV1Raw(
+    url: String,
     user: BackendUser,
-    serviceId: Int,
-    params: JsonElement = JsonNull,
-): JsonElement? {
-    val token =
-        user.token ?: throw UniSdkException(UniSdkErrorCode.TOKEN_MISSING.value)
-    val password =
-        user.password
-            ?: throw UniSdkException(UniSdkErrorCode.PASSWORD_MISSING.value)
-    val deviceUid =
-        currentDeviceAuthorizationUid()?.trim()?.takeIf { it.isNotBlank() }
-            ?: "uuid"
-    val payload = buildJsonObject {
-        put("token", token)
-        put("uuid", deviceUid)
-        put("id_servizio", serviceId)
-        put("pass", password)
-        put("params", params)
+    payload: JsonObject = buildJsonObject {},
+    allowTokenRenewal: Boolean = true,
+): HttpJsonResponse {
+    val cleanBody = if ("token" in payload) {
+        JsonObject(payload.filterKeys { it != "token" })
+    } else {
+        payload
+    }
+    val initialToken = resolveActiveToken(user, allowProactiveRenewal = allowTokenRenewal)
+    val firstResponse = executeV1AuthenticatedPost(url, initialToken, cleanBody)
+
+    if (firstResponse.isAppUpdateRequired()) {
+        throw UniSdkException(UniSdkErrorCode.APP_AVAILABILITY_UPDATE_REQUIRED, httpStatus = firstResponse.statusCode)
     }
 
+    if (!allowTokenRenewal || !firstResponse.isTokenExpired()) {
+        return firstResponse
+    }
+
+    AppLog.i("ApiV1", "token expired; renewing session", mapOf("url" to url.substringAfter(ApiConfig.apiV1Base)))
+    val renewedToken = renewSessionToken(user = user, expiredToken = initialToken)
+    val retryResponse = executeV1AuthenticatedPost(url, renewedToken, cleanBody)
+
+    if (retryResponse.isAppUpdateRequired()) {
+        throw UniSdkException(UniSdkErrorCode.APP_AVAILABILITY_UPDATE_REQUIRED, httpStatus = retryResponse.statusCode)
+    }
+    if (retryResponse.isTokenExpired()) {
+        throw UniSdkException(UniSdkErrorCode.SESSION_INVALID, httpStatus = retryResponse.statusCode)
+    }
+    return retryResponse
+}
+
+/** Sends an authenticated JSON POST using a raw Bearer token (e.g. revoking a ticket without a full session). */
+internal suspend fun UniBackendEngine.postV1WithBearer(
+    url: String,
+    bearerToken: String,
+    payload: JsonObject = buildJsonObject {},
+): HttpJsonResponse {
+    val cleanBody = if ("token" in payload) {
+        JsonObject(payload.filterKeys { it != "token" })
+    } else {
+        payload
+    }
+    return executeV1AuthenticatedPost(url, bearerToken.trim(), cleanBody)
+}
+
+private suspend fun UniBackendEngine.executeV1AuthenticatedPost(
+    url: String,
+    bearerToken: String,
+    bodyPayload: JsonObject,
+): HttpJsonResponse {
+    val response =
+        client.post(url) {
+            header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+            applyUniMolV1Headers(bearerToken = bearerToken)
+            setBody(bodyPayload.toString())
+        }
+    val body = response.bodyAsText()
+    return HttpJsonResponse(
+        statusCode = response.status.value,
+        payload = parseJson(body),
+        rawBody = body,
+    )
+}
+
+/**
+ * Sends an authenticated UniMol 4.0.0 `/api/v1` POST, checks backend error semantics,
+ * and unwraps the required `{ "data": ... }` envelope.
+ */
+internal suspend fun UniBackendEngine.postV1Data(
+    url: String,
+    user: BackendUser,
+    payload: JsonObject = buildJsonObject {},
+    fallbackError: UniSdkErrorCode = UniSdkErrorCode.SYNC_ERROR,
+    allowTokenRenewal: Boolean = true,
+    allowPrimitiveData: Boolean = false,
+): JsonElement {
     val startedAt = currentEpochMillis()
-    val response = postJson(ApiConfig.syncServiceEndpoint, payload)
+    val response = postV1Raw(url, user, payload, allowTokenRenewal)
     val elapsedMs = currentEpochMillis() - startedAt
-    val failure = response.backendFailure(UniSdkErrorCode.SYNC_ERROR)
+
+    val failure = response.backendFailure(fallbackError)
     if (failure != null) {
         val root = response.payload as? JsonObject
         AppLog.w(
-            "SyncApi",
-            "sync request failed",
+            "ApiV1",
+            "request failed",
             mapOf(
-                "serviceId" to serviceId,
+                "path" to url.substringAfter(ApiConfig.apiV1Base),
                 "status" to response.statusCode,
                 "errorCode" to failure.errorCode.name,
                 "codice" to root?.firstString("codice", "code"),
@@ -163,154 +197,58 @@ internal suspend fun UniBackendEngine.getSyncJson(
         )
         throw failure
     }
-    if (response.payload == null || response.payload == JsonNull) {
-        AppLog.w(
-            "SyncApi",
-            "sync response null",
-            mapOf("serviceId" to serviceId, "status" to response.statusCode, "elapsedMs" to elapsedMs),
-        )
-        throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
-    }
+
+    val unwrapped = unwrapV1DataEnvelope(
+        response = response,
+        fallbackError = fallbackError,
+        allowPrimitiveData = allowPrimitiveData,
+    )
+
     if (elapsedMs > 2_500L) {
         AppLog.i(
-            "SyncApi",
-            "sync request slow",
-            mapOf("serviceId" to serviceId, "status" to response.statusCode, "elapsedMs" to elapsedMs),
+            "ApiV1",
+            "request slow",
+            mapOf(
+                "path" to url.substringAfter(ApiConfig.apiV1Base),
+                "status" to response.statusCode,
+                "elapsedMs" to elapsedMs,
+            ),
         )
     }
-    return response.payload
+    return unwrapped
 }
 
-internal suspend fun UniBackendEngine.getCinecaJson(
-    endpointTemplate: String,
-    user: BackendUser,
-    pathParams: Map<String, String> = emptyMap(),
-    queryParams: Map<String, String?> = emptyMap(),
-): JsonElement? {
-    val username =
-        user.cinecaUsername?.trim()?.takeIf { it.isNotBlank() }
-            ?: user.username
-            ?: throw UniSdkException(UniSdkErrorCode.USERNAME_MISSING.value)
-    val password =
-        user.password
-            ?: throw UniSdkException(UniSdkErrorCode.PASSWORD_MISSING.value)
-    val basic =
-        "Basic ${Base64.encode("$username:$password".encodeToByteArray())}"
-    val endpoint = expandEndpoint(endpointTemplate, pathParams)
-    val url =
-        URLBuilder(endpoint)
-            .apply {
-                queryParams.forEach { (key, value) ->
-                    if (!value.isNullOrBlank()) {
-                        parameters.append(key, value)
-                    }
-                }
-            }
-            .buildString()
+/** Unwraps `{ "data": ... }` from a UniMol 4.0.0 `/api/v1` response and checks inner failure envelopes. */
+internal fun UniBackendEngine.unwrapV1DataEnvelope(
+    response: HttpJsonResponse,
+    fallbackError: UniSdkErrorCode = UniSdkErrorCode.SYNC_ERROR,
+    allowPrimitiveData: Boolean = false,
+): JsonElement {
+    val root = response.payload as? JsonObject
+        ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
+    val data = root["data"]
+        ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
 
-    val (statusCode, payload) = requestCinecaJsonWithRetry(url = url, basic = basic)
-    HttpJsonResponse(statusCode, payload).requireBackendSuccess(
-        UniSdkErrorCode.UPDATE_CINECA_ERROR, UniSdkErrorCode.PASSWORD_INVALID, UniSdkErrorCode.CINECA_UNAVAILABLE,
-    )
-    return payload
-}
-
-private suspend fun UniBackendEngine.requestCinecaJsonWithRetry(
-    url: String,
-    basic: String,
-): Pair<Int, JsonElement?> {
-    var attempt = 0
-    while (attempt < CINECA_REQUEST_MAX_ATTEMPTS) {
-        try {
-            val response =
-                client.get(url) {
-                    header(HttpHeaders.Accept, "application/json")
-                    header(HttpHeaders.Authorization, basic)
-                    header("X-Esse3-permit-invalid-jsessionid", "true")
-                }
-            val statusCode = response.status.value
-            val payload = parseJson(response.bodyAsText())
-
-            val hasRetry = attempt + 1 < CINECA_REQUEST_MAX_ATTEMPTS
-            if (statusCode in 500..599 && hasRetry) {
-                attempt += 1
-                delay(CINECA_REQUEST_RETRY_DELAY_MILLIS * attempt)
-                continue
-            }
-            return statusCode to payload
-        } catch (error: Throwable) {
-            val hasRetry = attempt + 1 < CINECA_REQUEST_MAX_ATTEMPTS
-            if (!isTransientCinecaFailure(error) || !hasRetry) {
-                throw error
-            }
-            attempt += 1
-            delay(CINECA_REQUEST_RETRY_DELAY_MILLIS * attempt)
-        }
+    if (data == JsonNull) {
+        throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
     }
 
-    throw UniSdkException(UniSdkErrorCode.CINECA_REQUEST_FAILED.value)
-}
-
-private fun isTransientCinecaFailure(error: Throwable): Boolean =
-    error is HttpRequestTimeoutException ||
-        error is io.ktor.client.network.sockets.ConnectTimeoutException ||
-        error is io.ktor.client.network.sockets.SocketTimeoutException ||
-        error is kotlinx.io.IOException
-
-
-internal suspend fun UniBackendEngine.getSurveyProxyJson(
-    user: BackendUser,
-    endpointTemplate: String,
-    pathParams: Map<String, String> = emptyMap(),
-    queryParams: Map<String, String?> = emptyMap(),
-): JsonElement? {
-    val endpoint = expandEndpoint(endpointTemplate, pathParams)
-    val url =
-        URLBuilder(endpoint)
-            .apply {
-                queryParams.forEach { (key, value) ->
-                    if (!value.isNullOrBlank()) {
-                        parameters.append(key, value)
-                    }
-                }
-            }
-            .buildString()
-
-    val response =
-        client.get(url) {
-            header(HttpHeaders.Accept, "application/json")
-            buildSurveyProxyHeaders(user).forEach { (k, v) -> header(k, v) }
-        }
-
-    val body = response.bodyAsText()
-    val payload = parseJson(body)
-    HttpJsonResponse(response.status.value, payload).requireBackendSuccess(
-        UniSdkErrorCode.UPDATE_SURVEY_PROXY_ERROR, UniSdkErrorCode.PASSWORD_INVALID, UniSdkErrorCode.SERVICE_UNAVAILABLE,
-    )
-    return payload
-}
-
-internal suspend fun UniBackendEngine.putSurveyProxyJson(
-    user: BackendUser,
-    endpointTemplate: String,
-    pathParams: Map<String, String>,
-    payload: JsonObject,
-): HttpJsonResponse {
-    val endpoint = expandEndpoint(endpointTemplate, pathParams)
-    return putJson(endpoint, payload, headers = buildSurveyProxyHeaders(user)).also {
-        it.backendFailure(UniSdkErrorCode.SURVEY_REQUEST_FAILED, UniSdkErrorCode.PASSWORD_INVALID, UniSdkErrorCode.SERVICE_UNAVAILABLE)
-            ?.let { error -> throw error }
+    if (allowPrimitiveData && data is JsonPrimitive) {
+        return data
     }
-}
 
-private fun UniBackendEngine.buildSurveyProxyHeaders(user: BackendUser): Map<String, String> {
-    val username =
-        user.username?.trim()?.takeIf { it.isNotBlank() }
-            ?: throw UniSdkException(UniSdkErrorCode.USERNAME_MISSING.value)
-    val password =
-        user.password?.trim()?.takeIf { it.isNotBlank() }
-            ?: throw UniSdkException(UniSdkErrorCode.PASSWORD_MISSING.value)
-    val basic =
-        "Basic ${Base64.encode("$username:$password".encodeToByteArray())}"
-    return mapOf(HttpHeaders.Authorization to basic)
+    val decoded = if (data is JsonPrimitive && data.isString) {
+        parseJson(data.content)
+    } else {
+        data
+    }
+
+    if (decoded == null || decoded == JsonNull || (!allowPrimitiveData && decoded is JsonPrimitive)) {
+        throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
+    }
+
+    if (decoded is JsonObject) {
+        HttpJsonResponse(200, decoded).backendFailure(fallbackError)?.let { throw it }
+    }
+    return decoded
 }
