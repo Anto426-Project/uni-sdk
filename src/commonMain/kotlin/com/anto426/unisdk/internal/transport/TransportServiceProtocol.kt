@@ -347,10 +347,15 @@ internal suspend fun UniBackendEngine.submitTransportBookingDeletionV1(
         payload = buildJsonObject {
             put("azione", "cancella")
             val numericId = normalizedId.toLongOrNull()
-            if (numericId != null) put("id", numericId) else put("id", normalizedId)
+            if (numericId != null && numericId.toString() == normalizedId) {
+                put("id", numericId)
+            } else {
+                put("id", normalizedId)
+            }
         },
         fallbackError = UniSdkErrorCode.TRANSPORT_BOOKING_DELETE_FAILED,
         allowPrimitiveData = true,
+        allowNullData = true,
     )
     return TransportActionResult.Completed
 }
@@ -549,6 +554,7 @@ internal suspend fun UniBackendEngine.cancelTransportApplicationV1(
         },
         fallbackError = UniSdkErrorCode.TRANSPORT_BOOKING_DELETE_FAILED,
         allowPrimitiveData = true,
+        allowNullData = true,
     )
 }
 

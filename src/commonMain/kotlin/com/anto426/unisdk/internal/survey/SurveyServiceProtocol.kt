@@ -115,6 +115,7 @@ internal suspend fun UniBackendEngine.submitSurveyAnswers(
         },
         fallbackError = UniSdkErrorCode.SURVEY_REQUEST_FAILED,
         allowPrimitiveData = true,
+        allowNullData = true,
     )
     return localized(Res.string.backend_survey_save_completed)
 }

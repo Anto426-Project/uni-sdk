@@ -141,6 +141,36 @@ class TransportV1ProtocolTest {
     }
 
     @Test
+    fun deleteTransportBookingAndCancelApplicationAcceptNullDataEnvelope() = runTest {
+        val actions = mutableListOf<String>()
+        val client = HttpClient(MockEngine { request ->
+            assertEquals("/api/v1/trasporti/trasporti", request.url.encodedPath)
+            val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+            val action = body["azione"]?.jsonPrimitive?.content.orEmpty()
+            actions += action
+            when (action) {
+                "cancella" -> {
+                    assertEquals("00101", body["id"]?.jsonPrimitive?.content)
+                    assertTrue(body["id"]?.jsonPrimitive?.isString == true)
+                }
+                "annulla" -> assertEquals("DOM-2026-09", body["numero"]?.jsonPrimitive?.content)
+            }
+            respond("""{"data":null}""", headers = headers)
+        })
+        try {
+            val engine = UniBackendEngine(client)
+            assertEquals(
+                TransportActionResult.Completed,
+                engine.submitTransportBookingDeletionV1(user, "00101"),
+            )
+            engine.cancelTransportApplicationV1(user, "DOM-2026-09")
+            assertEquals(listOf("cancella", "annulla"), actions)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
     fun attendanceRegistrationUsesV1PayloadWithNestedPosizioneAndNoPassword() = runTest {
         val client = HttpClient(MockEngine { request ->
             assertEquals("/api/v1/presenze/registraPresenza", request.url.encodedPath)

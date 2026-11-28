@@ -175,6 +175,7 @@ internal suspend fun UniBackendEngine.postV1Data(
     fallbackError: UniSdkErrorCode = UniSdkErrorCode.SYNC_ERROR,
     allowTokenRenewal: Boolean = true,
     allowPrimitiveData: Boolean = false,
+    allowNullData: Boolean = false,
 ): JsonElement {
     val startedAt = currentEpochMillis()
     val response = postV1Raw(url, user, payload, allowTokenRenewal)
@@ -198,11 +199,29 @@ internal suspend fun UniBackendEngine.postV1Data(
         throw failure
     }
 
-    val unwrapped = unwrapV1DataEnvelope(
-        response = response,
-        fallbackError = fallbackError,
-        allowPrimitiveData = allowPrimitiveData,
-    )
+    val unwrapped = try {
+        unwrapV1DataEnvelope(
+            response = response,
+            fallbackError = fallbackError,
+            allowPrimitiveData = allowPrimitiveData,
+            allowNullData = allowNullData,
+        )
+    } catch (error: UniSdkException) {
+        val root = response.payload as? JsonObject
+        AppLog.w(
+            "ApiV1",
+            "invalid response envelope",
+            mapOf(
+                "path" to url.substringAfter(ApiConfig.apiV1Base),
+                "status" to response.statusCode,
+                "errorCode" to error.errorCode.name,
+                "hasData" to (root != null && "data" in root),
+                "dataType" to root?.get("data")?.let { it::class.simpleName },
+                "elapsedMs" to elapsedMs,
+            ),
+        )
+        throw error
+    }
 
     if (elapsedMs > 2_500L) {
         AppLog.i(
@@ -223,6 +242,7 @@ internal fun UniBackendEngine.unwrapV1DataEnvelope(
     response: HttpJsonResponse,
     fallbackError: UniSdkErrorCode = UniSdkErrorCode.SYNC_ERROR,
     allowPrimitiveData: Boolean = false,
+    allowNullData: Boolean = false,
 ): JsonElement {
     val root = response.payload as? JsonObject
         ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
@@ -230,6 +250,9 @@ internal fun UniBackendEngine.unwrapV1DataEnvelope(
         ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
 
     if (data == JsonNull) {
+        if (allowNullData) {
+            return JsonNull
+        }
         throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
     }
 
