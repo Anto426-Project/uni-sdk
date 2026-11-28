@@ -1,6 +1,7 @@
-package com.anto426.unisdk.backend
+package com.anto426.unisdk.session
 
-/** Native integration owned by the consuming app and accepted by the backend.
+/**
+ * Native integration owned by the consuming app and accepted by the backend.
  * The payload contains credentials: do not log or persist this request.
  * Installing a provider does not authorize an application's identity on the server.
  */

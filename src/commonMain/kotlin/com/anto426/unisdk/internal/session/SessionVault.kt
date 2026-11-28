@@ -1,9 +1,7 @@
 package com.anto426.unisdk.internal.session
 
-import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.model.*
 import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
 import com.anto426.unisdk.errors.*
 import com.anto426.unisdk.platform.*
 import com.anto426.unisdk.internal.engine.*
@@ -25,7 +23,9 @@ import com.anto426.unisdk.session.UniSession
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal class UniSessionVault {
+internal class UniSessionVault(
+    private val onSessionTicketUpdated: (suspend (UniSession, UniSessionTicket) -> Unit)? = null,
+) {
     private val lock = Mutex()
     private val recordByCapability = mutableMapOf<UniSession, UniSessionRecord>()
 
@@ -36,10 +36,49 @@ internal class UniSessionVault {
         check(user.password.isNullOrEmpty()) { UniSdkErrorCode.SESSION_CONTAINS_PASSWORD.value }
         check(user.username.isNullOrEmpty()) { UniSdkErrorCode.SESSION_CONTAINS_CREDENTIALS.value }
         val capability = UniSession()
+        engine.onTokenRenewed = { newToken, verifiedAtEpochMillis, ttlSeconds ->
+            updateToken(capability, newToken, verifiedAtEpochMillis, ttlSeconds)
+        }
         lock.withLock {
             recordByCapability[capability] = UniSessionRecord(user = user, engine = engine)
         }
         return capability
+    }
+
+    suspend fun updateToken(
+        session: UniSession,
+        newToken: String,
+        verifiedAtEpochMillis: Long,
+        ttlSeconds: Long,
+    ) {
+        val updatedUser = lock.withLock {
+            val existing = recordByCapability[session] ?: return
+            val updatedCareers = existing.user.careers.map { career ->
+                if (career.key == existing.user.resolvedActiveCareerKey) {
+                    career.copy(
+                        token = newToken,
+                        tokenVerifiedAtEpochMillis = verifiedAtEpochMillis,
+                        tokenTtlSeconds = ttlSeconds,
+                    )
+                } else {
+                    career
+                }
+            }
+            val nextUser = existing.user.copy(
+                token = newToken,
+                tokenVerifiedAtEpochMillis = verifiedAtEpochMillis,
+                tokenTtlSeconds = ttlSeconds,
+                careers = updatedCareers,
+            )
+            recordByCapability[session] = existing.copy(user = nextUser)
+            nextUser
+        }
+        val listener = onSessionTicketUpdated ?: return
+        runCatching { listener(session, UniSessionTicketCodec.encode(updatedUser)) }
+            .onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                AppLog.w("SessionVault", "onSessionTicketUpdated callback failed")
+            }
     }
 
     suspend fun resolve(

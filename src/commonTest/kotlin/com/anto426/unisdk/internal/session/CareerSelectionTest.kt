@@ -1,22 +1,8 @@
 package com.anto426.unisdk.internal.session
 
-import com.anto426.unisdk.backend.*
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.engine.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.network.*
-import com.anto426.unisdk.internal.academic.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.profile.*
-import com.anto426.unisdk.internal.survey.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-import com.anto426.unisdk.internal.update.*
-
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import com.anto426.unisdk.model.CareerType
+import com.anto426.unisdk.model.LoginCareerOption
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -28,22 +14,26 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class CareerSelectionTest {
-    private val response = """{
+    private val headers = headersOf(HttpHeaders.ContentType, "application/json")
+    private val challengeDisabled = """{"data":{"verification_enabled":false}}"""
+    private val response = """{"data":{
         "carriere": [
             {"matricola":"001234","cds_id":"10","nome_cds":"Informatica"},
             {"matricola":"001234","cds_id":"11","nome_cds":"Matematica"}
         ],
         "profilo": {
             "matricola":"001234","cds_id":"11","nome_cds":"Matematica",
-            "nome":"Anna","cognome":"Rossi","token":"fixture"
+            "nome":"Anna","cognome":"Rossi","token":"fixture","ttl":86400
         }
-    }"""
+    }}"""
 
     @Test
     fun selectedCareerUsesMatchingAuthenticatedProfileEvenWhenCatalogIsPresent() = runTest {
         val client = HttpClient(MockEngine {
-            respond(if (it.url.encodedPath.endsWith("/challenge.php")) """{"verification_enabled":false}""" else response,
-                headers = headersOf(HttpHeaders.ContentType, "application/json"))
+            respond(
+                if (it.url.encodedPath.endsWith("/challenge")) challengeDisabled else response,
+                headers = headers,
+            )
         })
         try {
             val selected = LoginCareerOption(
@@ -66,8 +56,10 @@ class CareerSelectionTest {
     @Test
     fun initialLoginStillRequestsCareerSelection() = runTest {
         val client = HttpClient(MockEngine {
-            respond(if (it.url.encodedPath.endsWith("/challenge.php")) """{"verification_enabled":false}""" else response,
-                headers = headersOf(HttpHeaders.ContentType, "application/json"))
+            respond(
+                if (it.url.encodedPath.endsWith("/challenge")) challengeDisabled else response,
+                headers = headers,
+            )
         })
         try {
             val result = UniBackendEngine(client).authenticateProfile(
@@ -81,12 +73,12 @@ class CareerSelectionTest {
     }
 
     @Test
-    fun mismatchedCareerCannotBeActivatedThroughAnUnverifiedLoginCheckFallback() = runTest {
+    fun mismatchedCareerCannotBeActivatedWithoutMatchingServerProfile() = runTest {
         var requests = 0
         val selected = LoginCareerOption(
             displayName = "Anna Rossi", degreeName = "Matematica", matricola = "001234", cdsId = "11",
         )
-        val firstResponse = """{
+        val firstResponse = """{"data":{
             "carriere": [
                 {"matricola":"001234","cds_id":"10","nome_cds":"Informatica"},
                 {"matricola":"001234","cds_id":"11","nome_cds":"Matematica"}
@@ -95,13 +87,13 @@ class CareerSelectionTest {
                 "matricola":"001234","cds_id":"10","nome_cds":"Informatica",
                 "nome":"Anna","cognome":"Rossi","token":"fixture"
             }
-        }"""
+        }}"""
         val client = HttpClient(MockEngine {
-            val challenge = it.url.encodedPath.endsWith("/challenge.php")
+            val challenge = it.url.encodedPath.endsWith("/challenge")
             if (!challenge) requests++
             respond(
-                if (challenge) """{"verification_enabled":false}""" else firstResponse,
-                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                if (challenge) challengeDisabled else firstResponse,
+                headers = headers,
             )
         })
         try {
@@ -118,7 +110,7 @@ class CareerSelectionTest {
     @Test
     fun professorIdentityIgnoresPortalLabelChanges() = runTest {
         var requests = 0
-        val response = """{
+        val professorResponse = """{"data":{
             "carriere": [
                 {"matricola":"001234","cds_id":"10","nome_cds":"Informatica"},
                 {"id_docente":"42","dip_id":"7","nome_cds":"Docenza"}
@@ -128,17 +120,19 @@ class CareerSelectionTest {
                 "nome_dip":"Dipartimento rinominato","nome":"Anna","cognome":"Rossi",
                 "token":"fixture"
             }
-        }"""
+        }}"""
         val client = HttpClient(MockEngine {
-            val challenge = it.url.encodedPath.endsWith("/challenge.php")
+            val challenge = it.url.encodedPath.endsWith("/challenge")
             if (!challenge) requests++
-            respond(if (challenge) """{"verification_enabled":false}""" else response,
-                headers = headersOf(HttpHeaders.ContentType, "application/json"))
+            respond(
+                if (challenge) challengeDisabled else professorResponse,
+                headers = headers,
+            )
         })
         try {
             val selected = LoginCareerOption(
                 displayName = "Anna Rossi", degreeName = "Docenza", teacherId = "42", dipId = "7",
-                type = com.anto426.unisdk.model.CareerType.PROFESSOR,
+                type = CareerType.PROFESSOR,
             )
             val result = UniBackendEngine(client).authenticateProfile(
                 username = "anna", password = "secret", selectedCareer = selected,

@@ -1,67 +1,29 @@
 package com.anto426.unisdk.internal.session
 
-import com.anto426.unisdk.backend.*
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.engine.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.network.*
-import com.anto426.unisdk.internal.academic.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.profile.*
-import com.anto426.unisdk.internal.survey.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-import com.anto426.unisdk.internal.update.*
-
-import com.anto426.unisdk.errors.*
-
-import com.anto426.unisdk.transport.TransportBooking
-import com.anto426.unisdk.platform.APP_CHANNEL_STABLE
-import com.anto426.unisdk.platform.APP_TRACK_DEBUG
-import com.anto426.unisdk.platform.APP_TRACK_RELEASE
-import com.anto426.unisdk.platform.currentAppVersionName
-import com.anto426.unisdk.platform.cachePushSessionToken
-import com.anto426.unisdk.platform.currentDeviceAuthorizationUid
-import com.anto426.unisdk.platform.currentDeviceModelName
-import com.anto426.unisdk.platform.currentEpochMillis
-import com.anto426.unisdk.platform.currentOsVersionLabel
+import com.anto426.unisdk.errors.UniSdkErrorCode
+import com.anto426.unisdk.errors.UniSdkException
+import com.anto426.unisdk.internal.engine.ApiConfig
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import com.anto426.unisdk.internal.logging.AppLog
+import com.anto426.unisdk.internal.network.arrayOrNull
+import com.anto426.unisdk.internal.network.contentOrNull
+import com.anto426.unisdk.internal.network.extractObjects
+import com.anto426.unisdk.internal.network.firstString
+import com.anto426.unisdk.internal.network.objectOrNull
+import com.anto426.unisdk.internal.network.optionalRemoteValue
+import com.anto426.unisdk.internal.network.postV1Data
+import com.anto426.unisdk.internal.network.postV1Public
+import com.anto426.unisdk.internal.network.putNumericOrString
+import com.anto426.unisdk.internal.network.requireBackendSuccess
+import com.anto426.unisdk.internal.profile.isLikelyConnectedDeviceObject
+import com.anto426.unisdk.model.LoginCareerOption
 import com.anto426.unisdk.platform.currentPushNotificationsToken
-import io.ktor.client.plugins.HttpRequestTimeoutException
-import io.ktor.client.plugins.cookies.cookies
-import io.ktor.client.request.get
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.put
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
-import io.ktor.http.Headers
-import io.ktor.http.HttpHeaders
-import io.ktor.http.URLBuilder
-import io.ktor.http.Url
-import io.ktor.http.encodeURLParameter
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.number
-import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.io.encoding.Base64
-import kotlin.math.abs
 
 internal suspend fun UniBackendEngine.authenticateProfile(
     username: String,
@@ -72,26 +34,37 @@ internal suspend fun UniBackendEngine.authenticateProfile(
         put("user", username)
         put("pass", password)
         put("matricola", selectedCareer?.matricola.orEmpty())
-        put("cds_id", selectedCareer?.cdsId.orEmpty())
-        put("dip_id", selectedCareer?.dipId.orEmpty())
-        put("tokenNotifiche", currentPushNotificationsToken()?.trim()?.takeIf { it.isNotBlank() } ?: "virtual")
+        val selectedCdsId = selectedCareer?.cdsId?.trim().orEmpty()
+        if (selectedCdsId.isNotEmpty()) putNumericOrString("cds_id", selectedCdsId) else put("cds_id", "")
+        val selectedDipId = selectedCareer?.dipId?.trim().orEmpty()
+        if (selectedDipId.isNotEmpty()) putNumericOrString("dip_id", selectedDipId) else put("dip_id", "")
+        put(
+            "tokenNotifiche",
+            currentPushNotificationsToken()?.trim()?.takeIf { it.isNotBlank() } ?: "virtual",
+        )
     }
-    val response = postJson(ApiConfig.registrationEndpoint, prepareRegistrationPayload(loginPayload))
-    response.requireBackendSuccess(UniSdkErrorCode.AUTH_REGISTRATION_FAILED, UniSdkErrorCode.AUTH_REGISTRATION_FAILED)
-    if ((response.payload as? JsonObject)?.firstInt("codice") == 1) {
-        throw UniSdkException(UniSdkErrorCode.AUTH_REGISTRATION_FAILED, httpStatus = response.statusCode)
-    }
-    return resolveAuthenticationOutcome(response.payload, username, selectedCareer)
+    val prepared = prepareRegistrationPayload(loginPayload)
+    val response = postV1Public(ApiConfig.registrationEndpoint, prepared)
+    response.requireBackendSuccess(
+        fallback = UniSdkErrorCode.AUTH_REGISTRATION_FAILED,
+        unauthorized = UniSdkErrorCode.AUTH_REGISTRATION_FAILED,
+    )
+    val root = response.payload as? JsonObject
+        ?: throw UniSdkException(UniSdkErrorCode.AUTH_REGISTRATION_FAILED, httpStatus = response.statusCode)
+    val data = root["data"] as? JsonObject
+        ?: throw UniSdkException(UniSdkErrorCode.AUTH_REGISTRATION_FAILED, httpStatus = response.statusCode)
+
+    return resolveAuthenticationOutcome(data, username, selectedCareer)
         ?: throw UniSdkException(UniSdkErrorCode.AUTH_REGISTRATION_FAILED, httpStatus = response.statusCode)
 }
 
 private fun UniBackendEngine.resolveAuthenticationOutcome(
-    payload: JsonElement?,
+    data: JsonObject,
     fallbackUsername: String,
     selectedCareer: LoginCareerOption?,
 ): RemoteAuthenticationOutcome? {
-    val careers = extractCareerOptions(payload, fallbackUsername)
-    val profile = extractProfileObject(payload)?.takeIf { !it.firstString("token").isNullOrBlank() }
+    val careers = extractCareerOptions(data, fallbackUsername)
+    val profile = extractProfileObject(data)?.takeIf { !it.firstString("token").isNullOrBlank() }
     if (selectedCareer != null && profile != null &&
         toLoginCareerOption(profile, fallbackUsername).profileId == selectedCareer.profileId
     ) {
@@ -101,9 +74,7 @@ private fun UniBackendEngine.resolveAuthenticationOutcome(
         return RemoteAuthenticationOutcome.CareerSelectionRequired(careers)
     }
     if (selectedCareer != null) return null
-    profile?.let { profile ->
-        return RemoteAuthenticationOutcome.Profile(profile)
-    }
+    profile?.let { return RemoteAuthenticationOutcome.Profile(it) }
     return null
 }
 
@@ -111,39 +82,29 @@ internal suspend fun UniBackendEngine.resolvePhotoUrl(
     user: BackendUser,
     profile: JsonObject? = null,
 ): String? {
-    val direct =
-        profile?.firstString(
-            "photoId",
-            "photo_id",
-            "foto",
-            "fototessera",
-            "immagine",
-            "image",
-            "img",
-            "avatar",
-        )
-            ?: findImageCandidate(profile)
+    val direct = profile?.firstString(
+        "photoId",
+        "photo_id",
+        "foto",
+        "fototessera",
+        "immagine",
+        "image",
+        "img",
+        "avatar",
+    ) ?: findImageCandidate(profile)
     if (!direct.isNullOrBlank()) {
         return ensureImageUrl(direct)
     }
 
-    val payload =
-        optionalRemoteValue {
-            getSyncJson(
-                user = user,
-                serviceId = SyncServiceId.FOTOTESSERA,
-            )
-        }
-
-    val fromSync = findImageCandidate(payload)
-    if (!fromSync.isNullOrBlank()) {
-        return ensureImageUrl(fromSync)
+    val payload = optionalRemoteValue {
+        postV1Data(
+            url = ApiConfig.profilePhotoIdEndpoint,
+            user = user,
+            allowPrimitiveData = true,
+        )
     }
-
-    val fromSession =
-        optionalRemoteValue { fetchAppSessionPayload(user) }
-            ?.let { sessionPayload -> findImageCandidate(sessionPayload) }
-    return ensureImageUrl(fromSession)
+    val fromV1 = findImageCandidate(payload)
+    return ensureImageUrl(fromV1)
 }
 
 private fun UniBackendEngine.ensureImageUrl(raw: String?): String? {
@@ -165,20 +126,14 @@ private fun UniBackendEngine.ensureImageUrl(raw: String?): String? {
     if (normalized.isBlank()) {
         return null
     }
-    return ApiConfig.imagesBaseUrl + normalized
+    return "${ApiConfig.appOrigin}/$normalized"
 }
 
 private fun UniBackendEngine.looksLikeRawBase64(value: String): Boolean {
-    if (value.length < 120) {
-        return false
-    }
+    if (value.length < 120) return false
     val clean = value.replace("\n", "").replace("\r", "").trim()
-    if (clean.length < 120 || clean.any { it.isWhitespace() }) {
-        return false
-    }
-    return clean.all { ch ->
-        ch.isLetterOrDigit() || ch == '+' || ch == '/' || ch == '='
-    }
+    if (clean.length < 120 || clean.any { it.isWhitespace() }) return false
+    return clean.all { ch -> ch.isLetterOrDigit() || ch == '+' || ch == '/' || ch == '=' }
 }
 
 private fun UniBackendEngine.findImageCandidate(
@@ -196,46 +151,25 @@ private fun UniBackendEngine.findImageCandidate(
                 null
             }
         }
-
         is JsonObject -> {
-            val direct =
-                element.firstString(
-                    "photoId",
-                    "photo_id",
-                    "photoUrl",
-                    "foto",
-                    "fototessera",
-                    "immagine",
-                    "image",
-                    "img",
-                    "avatar",
-                    "url",
-                    "path",
-                )
-            if (!direct.isNullOrBlank()) {
-                return direct
-            }
-
+            val direct = element.firstString(
+                "photoId", "photo_id", "photoUrl", "foto", "fototessera",
+                "immagine", "image", "img", "avatar", "url", "path",
+            )
+            if (!direct.isNullOrBlank()) return direct
             element.entries.forEach { (key, value) ->
-                val nextHinted = hinted || key.isImageHintKey()
-                val nested = findImageCandidate(value, hinted = nextHinted)
-                if (!nested.isNullOrBlank()) {
-                    return nested
-                }
+                val nested = findImageCandidate(value, hinted = hinted || key.isImageHintKey())
+                if (!nested.isNullOrBlank()) return nested
             }
             null
         }
-
         is JsonArray -> {
             element.forEach { item ->
                 val nested = findImageCandidate(item, hinted = hinted)
-                if (!nested.isNullOrBlank()) {
-                    return nested
-                }
+                if (!nested.isNullOrBlank()) return nested
             }
             null
         }
-
         else -> null
     }
 }
@@ -243,10 +177,10 @@ private fun UniBackendEngine.findImageCandidate(
 private fun String.isImageHintKey(): Boolean {
     val normalized = lowercase()
     return normalized.contains("photo") ||
-            normalized.contains("foto") ||
-            normalized.contains("image") ||
-            normalized.contains("img") ||
-            normalized.contains("avatar")
+        normalized.contains("foto") ||
+        normalized.contains("image") ||
+        normalized.contains("img") ||
+        normalized.contains("avatar")
 }
 
 private fun UniBackendEngine.looksLikeImageContent(raw: String): Boolean {
@@ -259,11 +193,8 @@ private fun UniBackendEngine.looksLikeImageContent(raw: String): Boolean {
         return true
     }
     val lower = value.lowercase()
-    if (lower.endsWith(".jpg") ||
-        lower.endsWith(".jpeg") ||
-        lower.endsWith(".png") ||
-        lower.endsWith(".webp") ||
-        lower.endsWith(".gif")
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") ||
+        lower.endsWith(".webp") || lower.endsWith(".gif")
     ) {
         return true
     }
@@ -272,20 +203,12 @@ private fun UniBackendEngine.looksLikeImageContent(raw: String): Boolean {
 
 internal fun UniBackendEngine.extractProfileObject(payload: JsonElement?): JsonObject? {
     val root = payload as? JsonObject ?: return null
-
     val directProfile = root.objectOrNull("profilo") ?: root.objectOrNull("profile")
     if (directProfile != null && hasProfileIdentity(directProfile)) {
         return directProfile
     }
     if (hasProfileIdentity(root)) {
         return root
-    }
-
-    for (value in root.values) {
-        val candidate = value as? JsonObject ?: continue
-        if (hasProfileIdentity(candidate)) {
-            return candidate
-        }
     }
     return null
 }
@@ -295,69 +218,48 @@ internal fun UniBackendEngine.extractCareerOptions(
     fallbackUsername: String,
 ): List<LoginCareerOption> {
     val root = payload as? JsonObject ?: return emptyList()
-    val careersArray =
-        root.arrayOrNull("carriere")
-            ?: root.arrayOrNull("careers")
-            ?: root.objectOrNull("result")?.arrayOrNull("carriere")
-            ?: root.objectOrNull("result")?.arrayOrNull("careers")
-            ?: return emptyList()
-
+    val careersArray = root.arrayOrNull("carriere")
+        ?: root.arrayOrNull("careers")
+        ?: return emptyList()
     return careersArray
         .mapNotNull { it as? JsonObject }
         .map { candidate -> toLoginCareerOption(candidate, fallbackUsername) }
         .distinctBy(LoginCareerOption::profileId)
 }
 
-internal fun UniBackendEngine.isExplicitSessionInvalidPayload(payload: JsonElement?): Boolean =
-    UniBackendEngine.HttpJsonResponse(200, payload)
-        .backendFailure(UniSdkErrorCode.REMOTE_REQUEST_FAILED)?.errorCode in
-        setOf(UniSdkErrorCode.SESSION_INVALID, UniSdkErrorCode.PASSWORD_INVALID)
-
-internal suspend fun UniBackendEngine.validateSessionWithLegacySyncAccounts(user: BackendUser): Boolean? {
-    val payload = try {
-        getSyncJson(user = user, serviceId = SyncServiceId.ACCOUNTS)
+internal suspend fun UniBackendEngine.validateSessionViaV1Devices(user: BackendUser): Boolean {
+    val data = try {
+        postV1Data(
+            url = ApiConfig.connectedDevicesEndpoint,
+            user = user,
+            fallbackError = UniSdkErrorCode.REMOTE_REQUEST_FAILED,
+            allowTokenRenewal = true,
+        )
     } catch (error: UniSdkException) {
-        if (error.errorCode in setOf(UniSdkErrorCode.SESSION_INVALID, UniSdkErrorCode.PASSWORD_INVALID)) return false
+        if (error.errorCode in setOf(UniSdkErrorCode.SESSION_INVALID, UniSdkErrorCode.PASSWORD_INVALID)) {
+            AppLog.w(
+                "SessionValidation",
+                "session rejected during validation",
+                mapOf("code" to error.errorCode.name, "status" to error.httpStatus),
+            )
+            return false
+        }
         throw error
-    } ?: return null
-
-    if (isLegacySyncSessionInvalidPayload(payload) ||
-        isExplicitSessionInvalidPayload(payload)
-    ) {
-        return false
     }
-
-    val root = payload as? JsonObject
-    val normalizedStatus =
-        root?.firstString("esito", "status", "result", "outcome")
-            ?.trim()
-            ?.lowercase()
-    if (normalizedStatus in setOf("ok", "success", "1", "true", "200")) {
+    val objects = extractObjects(data)
+    if (objects.isNotEmpty() && objects.any { isLikelyConnectedDeviceObject(it) }) {
         return true
     }
-
-    if (root != null && isLikelyConnectedDeviceObject(root)) {
+    if (data is JsonArray) {
         return true
     }
-
-    val hasDeviceEntries =
-        (extractObjects(payload) + extractObjectsDeep(payload))
-            .distinctBy { item -> item.toString() }
-            .any { item -> isLikelyConnectedDeviceObject(item) }
-    if (hasDeviceEntries) {
-        return true
-    }
-
-    return null
+    throw UniSdkException(UniSdkErrorCode.SESSION_NOT_AVAILABLE)
 }
 
-internal fun UniBackendEngine.hasLegacySessionCredentials(user: BackendUser): Boolean {
-    val token = user.token?.trim().orEmpty()
+internal fun UniBackendEngine.hasSessionCredentials(user: BackendUser): Boolean {
+    val token = activeTokenOverride?.takeIf { it.isNotBlank() } ?: user.token?.trim().orEmpty()
     val password = user.password?.trim().orEmpty()
-    if (token.isBlank() || password.isBlank()) {
-        return false
-    }
-
+    if (token.isBlank() || password.isBlank()) return false
     return listOf(
         user.username,
         user.email?.substringBefore("@"),
@@ -365,13 +267,8 @@ internal fun UniBackendEngine.hasLegacySessionCredentials(user: BackendUser): Bo
         user.matId,
         user.stuId,
         user.anaId,
-    )
-        .mapNotNull { value -> value?.trim() }
-        .any { value -> value.isNotBlank() }
+    ).any { !it.isNullOrBlank() }
 }
-
-internal fun UniBackendEngine.isLegacySyncSessionInvalidPayload(payload: JsonElement?): Boolean =
-    isExplicitSessionInvalidPayload(payload)
 
 private fun UniBackendEngine.hasProfileIdentity(profile: JsonObject): Boolean {
     return profile.firstString(
@@ -380,6 +277,6 @@ private fun UniBackendEngine.hasProfileIdentity(profile: JsonObject): Boolean {
         "ana_id",
         "stu_id",
         "username",
-        "nome"
+        "nome",
     ) != null
 }

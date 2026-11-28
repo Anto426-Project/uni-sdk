@@ -1,26 +1,21 @@
 package com.anto426.unisdk.internal.session
 
-import com.anto426.unisdk.backend.*
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.engine.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.network.*
-import com.anto426.unisdk.internal.academic.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.profile.*
-import com.anto426.unisdk.internal.survey.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-import com.anto426.unisdk.internal.update.*
-
-import com.anto426.unisdk.errors.*
-
+import com.anto426.unisdk.errors.UniSdkArgumentException
+import com.anto426.unisdk.errors.UniSdkErrorCode
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import com.anto426.unisdk.internal.network.buildDisplayName
+import com.anto426.unisdk.internal.network.firstString
+import com.anto426.unisdk.internal.network.optionalLoginMetadata
+import com.anto426.unisdk.internal.profile.officialBadgePayload
+import com.anto426.unisdk.internal.profile.updateDeviceInfoIfNeeded
+import com.anto426.unisdk.model.CareerType
+import com.anto426.unisdk.model.LoginCareerOption
+import com.anto426.unisdk.model.buildCareerSessionKey
+import com.anto426.unisdk.platform.currentEpochMillis
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 internal suspend fun UniBackendEngine.performLogin(
     username: String,
@@ -33,23 +28,21 @@ internal suspend fun UniBackendEngine.performLogin(
     }
 
     return when (
-        val authOutcome =
-            authenticateProfile(
-                username = normalizedUsername,
-                password = password,
-                selectedCareer = selectedCareer,
-            )
+        val authOutcome = authenticateProfile(
+            username = normalizedUsername,
+            password = password,
+            selectedCareer = selectedCareer,
+        )
     ) {
         is RemoteAuthenticationOutcome.CareerSelectionRequired ->
             LoginOutcome.CareerSelectionRequired(authOutcome.careers)
 
         is RemoteAuthenticationOutcome.Profile -> {
-            val resolvedUser =
-                buildAuthenticatedUser(
-                    profile = authOutcome.profile,
-                    normalizedUsername = normalizedUsername,
-                    password = password,
-                )
+            val resolvedUser = buildAuthenticatedUser(
+                profile = authOutcome.profile,
+                normalizedUsername = normalizedUsername,
+                password = password,
+            )
             LoginOutcome.Authenticated(resolvedUser)
         }
     }
@@ -68,22 +61,12 @@ private suspend fun UniBackendEngine.buildAuthenticatedUser(
     val dipId = profile.firstString("dip_id", "departmentId")
     val teacherId = profile.firstString("id_docente", "teacherId", "teacher_id", "docenteId")
     val careerType = resolveCareerType(profile, teacherId)
-    val cinecaUsername =
-        profile
-            .firstString(
-                "username",
-                "user",
-                "login",
-                "userid",
-                "nome_utente",
-                "nomeUtente",
-            )
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
+    val cinecaUsername = profile
+        .firstString("username", "user", "login", "userid", "nome_utente", "nomeUtente")
+        ?.trim()
+        ?.takeIf { it.isNotBlank() }
     val displayName = buildDisplayName(profile, fallback = normalizedUsername)
-    val degreeName =
-        profile.firstString("nome_cds", "courseOfStudies")
-            ?: "Corso non disponibile"
+    val degreeName = profile.firstString("nome_cds", "courseOfStudies") ?: "Corso non disponibile"
     val accountId = buildAccountId(
         normalizedUsername = normalizedUsername,
         cinecaUsername = cinecaUsername,
@@ -92,57 +75,65 @@ private suspend fun UniBackendEngine.buildAuthenticatedUser(
         matricola = matricola,
         teacherId = teacherId,
     )
-    val provisionalCareer =
-        BackendCareerSession(
-            key = buildCareerSessionKey(
-                matricola = matricola,
-                matId = matId,
-                stuId = stuId,
-                cdsId = cdsId,
-                dipId = dipId,
-                teacherId = teacherId,
-                careerType = careerType,
-                degreeName = degreeName,
-                departmentName = profile.firstString("nome_dip", "department"),
-            ),
-            displayName = displayName,
-            badgeQrValue = officialBadgePayload(profile),
-            degreeName = degreeName,
-            matricola = matricola,
-            matId = matId,
-            stuId = stuId,
-            anaId = anaId,
-            cdsId = cdsId,
-            dipId = dipId,
-            departmentName = profile.firstString("nome_dip", "department"),
-            teacherId = teacherId,
-            type = careerType,
-            token = profile.firstString("token"),
-            email = profile.firstString("email"),
-        )
+    val token = profile.firstString("token")
+    val verifiedAt = currentEpochMillis()
+    val ttlSeconds = (profile["ttl"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
+        ?: DEFAULT_SESSION_TTL_SECONDS
 
-    val provisionalUser =
-        BackendUser(
-            id = accountId,
-            displayName = displayName,
-            badgeQrValue = officialBadgePayload(profile),
-            isGuest = false,
-            degreeName = degreeName,
-            username = normalizedUsername,
-            cinecaUsername = cinecaUsername,
-            password = password,
+    val provisionalCareer = BackendCareerSession(
+        key = buildCareerSessionKey(
             matricola = matricola,
             matId = matId,
             stuId = stuId,
-            anaId = anaId,
             cdsId = cdsId,
             dipId = dipId,
-            departmentName = provisionalCareer.departmentName,
-            token = provisionalCareer.token,
-            email = provisionalCareer.email,
-            activeCareerKey = provisionalCareer.key,
-            careers = listOf(provisionalCareer),
-        )
+            teacherId = teacherId,
+            careerType = careerType,
+            degreeName = degreeName,
+            departmentName = profile.firstString("nome_dip", "department"),
+        ),
+        displayName = displayName,
+        badgeQrValue = officialBadgePayload(profile),
+        degreeName = degreeName,
+        matricola = matricola,
+        matId = matId,
+        stuId = stuId,
+        anaId = anaId,
+        cdsId = cdsId,
+        dipId = dipId,
+        departmentName = profile.firstString("nome_dip", "department"),
+        teacherId = teacherId,
+        type = careerType,
+        token = token,
+        tokenVerifiedAtEpochMillis = verifiedAt,
+        tokenTtlSeconds = ttlSeconds,
+        email = profile.firstString("email"),
+    )
+
+    val provisionalUser = BackendUser(
+        id = accountId,
+        displayName = displayName,
+        badgeQrValue = officialBadgePayload(profile),
+        isGuest = false,
+        degreeName = degreeName,
+        username = normalizedUsername,
+        cinecaUsername = cinecaUsername,
+        password = password,
+        matricola = matricola,
+        matId = matId,
+        stuId = stuId,
+        anaId = anaId,
+        cdsId = cdsId,
+        dipId = dipId,
+        departmentName = provisionalCareer.departmentName,
+        token = provisionalCareer.token,
+        tokenVerifiedAtEpochMillis = verifiedAt,
+        tokenTtlSeconds = ttlSeconds,
+        email = provisionalCareer.email,
+        activeCareerKey = provisionalCareer.key,
+        careers = listOf(provisionalCareer),
+    )
+
     val photoUrl = optionalLoginMetadata { withTimeoutOrNull(5_000L) { resolvePhotoUrl(provisionalUser, profile) } }
     val resolvedCareer = provisionalCareer.copy(photoUrl = photoUrl)
     val resolvedUser = provisionalUser.copy(photoUrl = photoUrl, careers = listOf(resolvedCareer))
@@ -159,10 +150,7 @@ private fun buildAccountId(
     matricola: String?,
     teacherId: String?,
 ): String {
-    return cinecaUsername
-        ?.trim()
-        ?.takeIf { it.isNotBlank() }
-        ?.lowercase()
+    return cinecaUsername?.trim()?.takeIf { it.isNotBlank() }?.lowercase()
         ?: normalizedUsername.trim().takeIf { it.isNotBlank() }?.lowercase()
         ?: anaId?.trim()?.takeIf { it.isNotBlank() }?.lowercase()
         ?: matId?.trim()?.takeIf { it.isNotBlank() }?.lowercase()
@@ -177,13 +165,10 @@ internal fun UniBackendEngine.toLoginCareerOption(
 ): LoginCareerOption {
     val teacherId = profile.firstString("id_docente", "teacherId", "teacher_id", "docenteId")
     val careerType = resolveCareerType(profile, teacherId)
-    val degreeName =
-        profile.firstString(
-            "nome_cds",
-            "courseOfStudies",
-            "careerName",
-            "career",
-        )?.trim().orEmpty()
+    val degreeName = profile
+        .firstString("nome_cds", "courseOfStudies", "careerName", "career")
+        ?.trim()
+        .orEmpty()
     val displayNameFallback = degreeName.ifBlank { fallbackUsername }
     return LoginCareerOption(
         displayName = buildDisplayName(profile, fallback = displayNameFallback),
@@ -204,32 +189,15 @@ private fun resolveCareerType(
     profile: JsonObject,
     teacherId: String?,
 ): CareerType {
-    if (!teacherId.isNullOrBlank()) {
-        return CareerType.PROFESSOR
-    }
-
-    val roleMarker =
-        profile.firstString(
-            "user_role",
-            "userRole",
-            "ruolo",
-            "role",
-            "tipo_utente",
-            "tipoUtente",
-            "careerType",
-            "career_type",
-        )
-            ?.trim()
-            ?.lowercase()
-            ?: ""
-
+    if (!teacherId.isNullOrBlank()) return CareerType.PROFESSOR
+    val roleMarker = profile
+        .firstString("user_role", "userRole", "ruolo", "role", "tipo_utente", "tipoUtente", "careerType", "career_type")
+        ?.trim()
+        ?.lowercase()
+        ?: ""
     return when {
         roleMarker.contains("prof") || roleMarker.contains("doc") || roleMarker.contains("teacher") ->
             CareerType.PROFESSOR
-
-        roleMarker.contains("student") || roleMarker.contains("stud") ->
-            CareerType.STUDENT
-
         else -> CareerType.STUDENT
     }
 }
@@ -245,43 +213,8 @@ internal sealed interface RemoteAuthenticationOutcome {
 }
 
 internal suspend fun UniBackendEngine.validateSession(user: BackendUser): Boolean {
-    if (!hasLegacySessionCredentials(user)) {
+    if (!hasSessionCredentials(user)) {
         return false
     }
-
-    val payloads = buildSessionPayloadCandidates(user)
-    for (payload in payloads) {
-        val response = postJson(ApiConfig.sessionEndpoint, payload)
-        val failure = response.backendFailure(UniSdkErrorCode.REMOTE_REQUEST_FAILED)
-        if (failure?.errorCode in setOf(UniSdkErrorCode.SESSION_INVALID, UniSdkErrorCode.PASSWORD_INVALID)) {
-            return false
-        }
-        // Older deployments may not expose getSession; use the accounts check only then.
-        if (response.statusCode == 404) break
-        if (response.statusCode == 400) continue
-        if (failure != null) {
-            if (response.statusCode in 200..299 && failure.errorCode == UniSdkErrorCode.REMOTE_REQUEST_FAILED) {
-                continue
-            }
-            throw failure
-        }
-
-        val sessionPayload = response.payload ?: continue
-        if (extractProfileObject(sessionPayload) != null) {
-            return true
-        }
-        if (isExplicitSessionInvalidPayload(sessionPayload) ||
-            isLegacySyncSessionInvalidPayload(sessionPayload)
-        ) {
-            return false
-        }
-    }
-
-    val legacySyncVerdict = validateSessionWithLegacySyncAccounts(user)
-    if (legacySyncVerdict != null) {
-        return legacySyncVerdict
-    }
-
-    // Ambiguous replies and outages do not establish that credentials expired.
-    throw UniSdkException(UniSdkErrorCode.SESSION_NOT_AVAILABLE)
+    return validateSessionViaV1Devices(user)
 }
