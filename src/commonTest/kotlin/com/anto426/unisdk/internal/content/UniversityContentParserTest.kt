@@ -1,9 +1,7 @@
 package com.anto426.unisdk.internal.content
 
-import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.model.*
 import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
 import com.anto426.unisdk.errors.*
 import com.anto426.unisdk.platform.*
 import com.anto426.unisdk.internal.engine.*
@@ -317,7 +315,7 @@ class UniversityContentParserTest {
     }
 
     @Test
-    fun streamUniversityNewsEmitsIncrementallyAsEachSourceRespondsAndMergesRicherFields() = runTest {
+    fun streamUniversityNewsFetchesFromV1NewsEndpointWithBearerAndV2Headers() = runTest {
         val headers = headersOf(HttpHeaders.ContentType, "application/json")
         val user = BackendUser(
             id = "u1",
@@ -328,39 +326,24 @@ class UniversityContentParserTest {
             username = "student",
             password = "secret-password",
         )
-        val releasePrimary = CompletableDeferred<Unit>()
-        val releaseArchive = CompletableDeferred<Unit>()
+        val requestedUrls = mutableListOf<String>()
+        var sawBearer = false
+        var sawProtocolV2 = false
         val client = HttpClient(MockEngine { request ->
+            requestedUrls += request.url.toString()
+            sawBearer = request.headers[HttpHeaders.Authorization] == "Bearer local-session-token"
+            sawProtocolV2 = request.headers[ApiConfig.sessionProtocolHeader] == ApiConfig.sessionProtocolVersion
             val bodyText = (request.body as? TextContent)?.text.orEmpty()
             val bodyJson = runCatching { Json.parseToJsonElement(bodyText).jsonObject }.getOrNull()
-            val serviceId = bodyJson?.get("id_servizio")?.jsonPrimitive?.intOrNull
-                ?: bodyJson?.get("service")?.jsonPrimitive?.intOrNull
-                ?: bodyJson?.get("idServizio")?.jsonPrimitive?.intOrNull
-                ?: bodyJson?.get("id")?.jsonPrimitive?.intOrNull
-                ?: request.url.parameters["service"]?.toIntOrNull()
-                ?: request.url.parameters["idServizio"]?.toIntOrNull()
-            when (serviceId) {
-                SyncServiceId.LATEST_NEWS -> respond(
-                    """{"data":[{"id":"n-1","titolo":"Avviso Ateneo","contenuto":"Breve","data":"2026-11-25"}]}""",
+            assertFalse(bodyJson?.containsKey("token") == true, "Bearer token must not be sent in JSON body")
+            when (request.url.toString()) {
+                ApiConfig.newsEndpoint -> respond(
+                    """{"data":[
+                        {"id":"n-1","titolo":"Avviso Ateneo","contenuto":"Contenuto completo e dettagliato","data":"2026-11-25","tipo":"Ateneo"},
+                        {"id":"n-2","titolo":"Secondo Avviso","contenuto":"Testo 2","data":"2026-11-24","tipo":"Dipartimento"}
+                    ]}""",
                     headers = headers,
                 )
-                SyncServiceId.NEWS -> {
-                    releasePrimary.await()
-                    respond(
-                        """{"data":[
-                            {"id":"n-1","titolo":"Avviso Ateneo","contenuto":"Contenuto completo e dettagliato","data":"2026-11-25"},
-                            {"id":"n-2","titolo":"Secondo Avviso","contenuto":"Testo 2","data":"2026-11-24"}
-                        ]}""",
-                        headers = headers,
-                    )
-                }
-                SyncServiceId.NEWS_ARCHIVE_UNIVERSITY -> {
-                    releaseArchive.await()
-                    respond(
-                        """{"data":[{"id":"n-3","titolo":"Avviso Archivio","contenuto":"Archivio","data":"2026-11-01"}]}""",
-                        headers = headers,
-                    )
-                }
                 else -> respond("""{"data":[]}""", headers = headers)
             }
         })
@@ -369,23 +352,24 @@ class UniversityContentParserTest {
             withContext(Dispatchers.Default) {
                 UniBackendEngine(client).streamUniversityNews(user).collect { batch ->
                     emissions += batch
-                    if (batch.any { it.id == "n-1" }) releasePrimary.complete(Unit)
-                    if (batch.any { it.id == "n-2" }) releaseArchive.complete(Unit)
                 }
             }
-            assertEquals(3, emissions.size, "Expected 3 progressive emissions, got ${emissions.size}: $emissions")
-            val finalNews = emissions.last()
-            assertEquals(setOf("n-1", "n-2", "n-3"), finalNews.mapNotNull { it.id }.toSet())
-            val mergedFirst = finalNews.first { it.id == "n-1" }
-            assertEquals("Contenuto completo e dettagliato", mergedFirst.content)
-            assertEquals("Ateneo", mergedFirst.category)
+            assertEquals(listOf(ApiConfig.newsEndpoint), requestedUrls)
+            assertTrue(sawBearer)
+            assertTrue(sawProtocolV2)
+            assertEquals(1, emissions.size)
+            val finalNews = emissions.single()
+            assertEquals(setOf("n-1", "n-2"), finalNews.mapNotNull { it.id }.toSet())
+            val first = finalNews.first { it.id == "n-1" }
+            assertEquals("Contenuto completo e dettagliato", first.content)
+            assertEquals("Ateneo", first.category)
         } finally {
             client.close()
         }
     }
 
     @Test
-    fun streamUniversityNewsWithoutArchivesSkipsArchiveEndpointsForFastLiveRefresh() = runTest {
+    fun fetchUniversityContactsCallsV1RubricaEndpointWithBearer() = runTest {
         val headers = headersOf(HttpHeaders.ContentType, "application/json")
         val user = BackendUser(
             id = "u1",
@@ -396,34 +380,19 @@ class UniversityContentParserTest {
             username = "student",
             password = "secret-password",
         )
-        val requestedLock = Mutex()
-        val requestedServices = mutableListOf<Int>()
+        var requestedUrl: String? = null
         val client = HttpClient(MockEngine { request ->
-            val bodyText = (request.body as? TextContent)?.text.orEmpty()
-            val bodyJson = runCatching { Json.parseToJsonElement(bodyText).jsonObject }.getOrNull()
-            val serviceId = bodyJson?.get("id_servizio")?.jsonPrimitive?.intOrNull ?: -1
-            requestedLock.withLock { requestedServices += serviceId }
-            when (serviceId) {
-                SyncServiceId.LATEST_NEWS -> respond(
-                    """{"data":[{"id":"n-live","titolo":"Notizia live","contenuto":"Testo live","data":"2026-11-25"}]}""",
-                    headers = headers,
-                )
-                else -> respond("""{"data":[]}""", headers = headers)
-            }
+            requestedUrl = request.url.toString()
+            assertEquals("Bearer local-session-token", request.headers[HttpHeaders.Authorization])
+            respond(
+                """{"data":[{"id":"c-1","nome":"Ada","cognome":"Lovelace","email_utente":"ada@example.test","tel1":"+39 0874 404 111"}]}""",
+                headers = headers,
+            )
         })
         try {
-            val emissions = mutableListOf<List<UniversityNews>>()
-            withContext(Dispatchers.Default) {
-                UniBackendEngine(client).streamUniversityNews(user, includeArchives = false).collect { batch ->
-                    emissions += batch
-                }
-            }
-            assertEquals(listOf("n-live"), emissions.last().map { it.id })
-            assertFalse(SyncServiceId.NEWS_ARCHIVE_UNIVERSITY in requestedServices)
-            assertFalse(SyncServiceId.NEWS_ARCHIVE_DEPARTMENT in requestedServices)
-            assertFalse(SyncServiceId.NEWS_ARCHIVE_COURSE in requestedServices)
-            assertTrue(SyncServiceId.LATEST_NEWS in requestedServices)
-            assertTrue(SyncServiceId.NEWS in requestedServices)
+            val contacts = UniBackendEngine(client).fetchUniversityContacts(user)
+            assertEquals(ApiConfig.contactsEndpoint, requestedUrl)
+            assertEquals("Ada Lovelace", contacts.single().displayName)
         } finally {
             client.close()
         }

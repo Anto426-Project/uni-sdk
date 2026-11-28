@@ -1,22 +1,8 @@
 package com.anto426.unisdk.internal.update
 
-import com.anto426.unisdk.backend.*
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.engine.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.network.*
-import com.anto426.unisdk.internal.session.*
-import com.anto426.unisdk.internal.academic.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.profile.*
-import com.anto426.unisdk.internal.survey.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-
+import com.anto426.unisdk.UniClient
+import com.anto426.unisdk.UniClientConfig
+import com.anto426.unisdk.internal.engine.UniBackendEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
@@ -69,13 +55,13 @@ class AppUpdateVersionPolicyTest {
                     )
                 },
             )
-        val service = RemoteUniBackendService(client)
+        val uniClient = UniClient(UniClientConfig(httpClient = client))
 
-        val info = service.loadAppUpdateInfo("1.2.0", 5, "stable") ?: error("Missing update")
+        val info = uniClient.updates.loadAppUpdateInfo("1.2.0", 5, "stable") ?: error("Missing update")
 
         assertTrue(info.isUpdateAvailable)
         assertEquals(7, info.minSupportedVersionCode)
-        service.close()
+        uniClient.close()
         client.close()
     }
     @Test
@@ -86,16 +72,16 @@ class AppUpdateVersionPolicyTest {
               "minSupportedVersion":"1.8.5", "minSupportedVersionCode":195, "mandatory":true}}
           }
         }""", HttpStatusCode.OK) })
-        val service = RemoteUniBackendService(client)
+        val uniClient = UniClient(UniClientConfig(httpClient = client))
         try {
-            val outdated = service.loadAppUpdateInfo("1.8.8-beta", 198, "beta")!!
+            val outdated = uniClient.updates.loadAppUpdateInfo("1.8.8-beta", 198, "beta")!!
             assertEquals("stable", outdated.channel)
             assertTrue(outdated.isUpdateAvailable)
             assertTrue(outdated.isMandatory)
-            val newer = service.loadAppUpdateInfo("2.0", 200, "beta")!!
+            val newer = uniClient.updates.loadAppUpdateInfo("2.0", 200, "beta")!!
             assertFalse(newer.isUpdateAvailable)
             assertFalse(newer.isMandatory)
-        } finally { service.close(); client.close() }
+        } finally { uniClient.close(); client.close() }
     }
 
     @Test
@@ -104,12 +90,12 @@ class AppUpdateVersionPolicyTest {
           "latestVersion":"3.0", "latestVersionCode":201, "minSupportedVersion":"2.5",
           "minSupportedVersionCode":195, "mandatory":false
         }""", HttpStatusCode.OK) })
-        val service = RemoteUniBackendService(client)
+        val uniClient = UniClient(UniClientConfig(httpClient = client))
         try {
-            val info = service.loadAppUpdateInfo("2.0", 200, "stable")!!
+            val info = uniClient.updates.loadAppUpdateInfo("2.0", 200, "stable")!!
             assertTrue(info.isUpdateAvailable)
             assertFalse(info.isMandatory)
-        } finally { service.close(); client.close() }
+        } finally { uniClient.close(); client.close() }
     }
 
 }

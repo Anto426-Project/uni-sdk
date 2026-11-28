@@ -1,34 +1,30 @@
 package com.anto426.unisdk.internal.content
 
-import com.anto426.unisdk.internal.engine.SyncServiceId
+import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.contentOrNull
 import com.anto426.unisdk.internal.network.extractObjectsDeep
 import com.anto426.unisdk.internal.network.firstString
-import com.anto426.unisdk.internal.network.getSyncJson
 import com.anto426.unisdk.internal.network.parseJson
+import com.anto426.unisdk.internal.network.postV1Data
 import com.anto426.unisdk.internal.session.BackendUser
 import com.anto426.unisdk.model.UniversityContact
 import com.anto426.unisdk.model.UniversityNews
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.flow.lastOrNull
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 internal suspend fun UniBackendEngine.fetchUniversityContacts(
     user: BackendUser,
 ): List<UniversityContact> {
-    return parseUniversityContacts(getSyncJson(user, SyncServiceId.CONTACTS))
+    val data = postV1Data(
+        url = ApiConfig.contactsEndpoint,
+        user = user,
+    )
+    return parseUniversityContacts(data)
 }
 
 internal fun UniBackendEngine.parseUniversityContacts(
@@ -95,101 +91,19 @@ private fun UniBackendEngine.contactPhoneNumbers(item: JsonObject): List<String>
 
 internal suspend fun UniBackendEngine.fetchUniversityNews(
     user: BackendUser,
-): List<UniversityNews> = streamUniversityNews(user).lastOrNull().orEmpty()
-
-private data class NewsSyncSource(
-    val serviceId: Int,
-    val fallbackType: String?,
-    val isArchive: Boolean = false,
-)
-
-private val NEWS_SYNC_SOURCES = listOf(
-    NewsSyncSource(SyncServiceId.LATEST_NEWS, null),
-    NewsSyncSource(SyncServiceId.NEWS, "Ateneo"),
-    NewsSyncSource(SyncServiceId.NEWS_DEPARTMENT, "Dipartimento"),
-    NewsSyncSource(SyncServiceId.NEWS_COURSE, "Corso di studi"),
-    NewsSyncSource(SyncServiceId.NEWS_ARCHIVE_UNIVERSITY, "Ateneo", isArchive = true),
-    NewsSyncSource(SyncServiceId.NEWS_ARCHIVE_DEPARTMENT, "Dipartimento", isArchive = true),
-    NewsSyncSource(SyncServiceId.NEWS_ARCHIVE_COURSE, "Corso di studi", isArchive = true),
-)
+): List<UniversityNews> {
+    val data = postV1Data(
+        url = ApiConfig.newsEndpoint,
+        user = user,
+    )
+    return parseUniversityNews(data)
+}
 
 internal fun UniBackendEngine.streamUniversityNews(
     user: BackendUser,
     includeArchives: Boolean = true,
-): Flow<List<UniversityNews>> = channelFlow {
-    val lock = Mutex()
-    val merged = LinkedHashMap<String, UniversityNews>()
-    var emittedAny = false
-    val sources = if (includeArchives) NEWS_SYNC_SOURCES else NEWS_SYNC_SOURCES.filterNot { it.isArchive }
-
-    coroutineScope {
-        sources.forEach { source ->
-            launch {
-                val payload = loadNewsPayloadFromSync(user, source.serviceId) ?: return@launch
-                val objects = collectNewsObjects(payload, source.fallbackType)
-                if (objects.isEmpty()) return@launch
-                val parsed = parseUniversityNews(JsonArray(objects))
-                if (parsed.isEmpty()) return@launch
-
-                val snapshot = lock.withLock {
-                    var changed = false
-                    for (item in parsed) {
-                        val key = newsDedupeKey(item)
-                        val existing = merged[key]
-                        val next = if (existing == null) item else mergeUniversityNewsItem(existing, item)
-                        if (existing != next) {
-                            merged[key] = next
-                            changed = true
-                        }
-                    }
-                    if (changed) {
-                        emittedAny = true
-                        merged.values.toList()
-                    } else {
-                        null
-                    }
-                }
-                if (snapshot != null) {
-                    send(snapshot)
-                }
-            }
-        }
-    }
-
-    if (!emittedAny) {
-        send(emptyList())
-    }
-}
-
-private fun newsDedupeKey(item: UniversityNews): String {
-    val id = item.id?.trim()?.takeIf { it.isNotBlank() }
-    if (id != null) return "id:$id"
-    return "meta:${item.title.trim().lowercase()}|${item.publishedAt?.trim().orEmpty()}"
-}
-
-private fun mergeUniversityNewsItem(
-    existing: UniversityNews,
-    incoming: UniversityNews,
-): UniversityNews = existing.copy(
-    id = existing.id?.takeIf { it.isNotBlank() } ?: incoming.id,
-    title = if (incoming.title.length > existing.title.length) incoming.title else existing.title,
-    summary = pickRicherText(existing.summary, incoming.summary),
-    content = pickRicherText(existing.content, incoming.content),
-    publishedAt = existing.publishedAt?.takeIf { it.isNotBlank() } ?: incoming.publishedAt,
-    category = existing.category?.takeIf { it.isNotBlank() } ?: incoming.category,
-    sourceUrl = existing.sourceUrl?.takeIf { it.isNotBlank() } ?: incoming.sourceUrl,
-    imageUrl = existing.imageUrl?.takeIf { it.isNotBlank() } ?: incoming.imageUrl,
-)
-
-private fun pickRicherText(existing: String?, incoming: String?): String? {
-    val cleanExisting = existing?.takeIf { it.isNotBlank() }
-    val cleanIncoming = incoming?.takeIf { it.isNotBlank() }
-    return when {
-        cleanExisting == null -> cleanIncoming
-        cleanIncoming == null -> cleanExisting
-        cleanIncoming.length > cleanExisting.length -> cleanIncoming
-        else -> cleanExisting
-    }
+): Flow<List<UniversityNews>> = flow {
+    emit(fetchUniversityNews(user))
 }
 
 internal fun UniBackendEngine.parseUniversityNews(
@@ -310,123 +224,6 @@ private fun UniBackendEngine.extractContactObjects(payload: JsonElement?): List<
 
     walk(payload)
     return collected
-}
-
-internal suspend fun UniBackendEngine.loadNewsPayload(user: BackendUser): JsonElement? =
-    coroutineScope {
-        val primaryDeferred =
-            async { loadNewsPayloadFromSync(user, SyncServiceId.NEWS) }
-        val departmentDeferred =
-            async { loadNewsPayloadFromSync(user, SyncServiceId.NEWS_DEPARTMENT) }
-        val courseDeferred =
-            async { loadNewsPayloadFromSync(user, SyncServiceId.NEWS_COURSE) }
-        val ateneoArchiveDeferred =
-            async {
-                loadNewsPayloadFromSync(user, SyncServiceId.NEWS_ARCHIVE_UNIVERSITY)
-            }
-        val departmentArchiveDeferred =
-            async {
-                loadNewsPayloadFromSync(user, SyncServiceId.NEWS_ARCHIVE_DEPARTMENT)
-            }
-        val courseArchiveDeferred =
-            async {
-                loadNewsPayloadFromSync(user, SyncServiceId.NEWS_ARCHIVE_COURSE)
-            }
-        val latestDeferred =
-            async { loadNewsPayloadFromSync(user, SyncServiceId.LATEST_NEWS) }
-
-        val primaryAteneo = primaryDeferred.await()
-        val department = departmentDeferred.await()
-        val course = courseDeferred.await()
-        val ateneoArchive = ateneoArchiveDeferred.await()
-        val departmentArchive = departmentArchiveDeferred.await()
-        val courseArchive = courseArchiveDeferred.await()
-        val latest = latestDeferred.await()
-
-        val allNewsObjects =
-            (collectNewsObjects(primaryAteneo, "Ateneo") +
-                    collectNewsObjects(department, "Dipartimento") +
-                    collectNewsObjects(course, "Corso di studi") +
-                    collectNewsObjects(ateneoArchive, "Ateneo") +
-                    collectNewsObjects(departmentArchive, "Dipartimento") +
-                    collectNewsObjects(courseArchive, "Corso di studi") +
-                    collectNewsObjects(latest, null))
-                .distinctBy { item ->
-                    listOf(
-                        item.firstString("id")?.trim().orEmpty(),
-                        item.firstString(
-                            "title",
-                            "titolo",
-                            "newsTitle"
-                        )
-                            ?.trim()
-                            .orEmpty(),
-                        item.firstString(
-                            "data",
-                            "date",
-                            "dataPubblicazione"
-                        )
-                            ?.trim()
-                            .orEmpty(),
-                        item.firstString(
-                            "tipo",
-                            "type",
-                            "__newsSourceType",
-                        )
-                            ?.trim()
-                            .orEmpty(),
-                    )
-                        .joinToString("|")
-                }
-
-        if (allNewsObjects.isEmpty()) {
-            return@coroutineScope null
-        }
-        return@coroutineScope JsonArray(allNewsObjects)
-    }
-
-private suspend fun UniBackendEngine.loadNewsPayloadFromSync(
-    user: BackendUser,
-    serviceId: Int,
-): JsonElement? {
-    return withTimeoutOrNull(8_000) {
-        com.anto426.unisdk.internal.network.optionalRemoteValue {
-            loadFeatureFromSyncWithNullParams(user, serviceId)
-        }
-    }
-}
-
-private suspend fun UniBackendEngine.loadFeatureFromSyncWithNullParams(
-    user: BackendUser,
-    serviceId: Int,
-): JsonElement? {
-    return getSyncJson(user, serviceId, JsonNull)
-}
-
-private fun UniBackendEngine.collectNewsObjects(
-    payload: JsonElement?,
-    fallbackType: String?,
-): List<JsonObject> {
-    return extractObjectsDeep(payload)
-        .filter { item ->
-            item.firstString("title", "titolo", "newsTitle", "messaggio", "message") != null
-        }
-        .map { item ->
-            val explicitType =
-                item.firstString(
-                    "tipo",
-                    "type",
-                    "__newsSourceType",
-                    "categoria",
-                    "newsType",
-                )
-            if (newsTypeLabel(explicitType) != null || fallbackType.isNullOrBlank()) {
-                return@map item
-            }
-            val mutable = item.toMutableMap()
-            mutable["__newsSourceType"] = JsonPrimitive(fallbackType)
-            JsonObject(mutable)
-        }
 }
 
 private fun UniBackendEngine.newsTypeLabel(raw: String?): String? {

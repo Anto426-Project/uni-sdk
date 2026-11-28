@@ -1,517 +1,217 @@
 package com.anto426.unisdk.internal.survey
 
-import com.anto426.unisdk.backend.*
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.engine.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.network.*
-import com.anto426.unisdk.internal.session.*
-import com.anto426.unisdk.internal.academic.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.profile.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-import com.anto426.unisdk.internal.update.*
-
-import com.anto426.unisdk.errors.*
+import com.anto426.unisdk.errors.UniSdkException
+import com.anto426.unisdk.internal.engine.Res
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import com.anto426.unisdk.internal.engine.backendString
+import com.anto426.unisdk.internal.network.arrayOrNull
+import com.anto426.unisdk.internal.network.extractObjects
+import com.anto426.unisdk.internal.network.firstBoolean
+import com.anto426.unisdk.internal.network.firstDelimitedString
+import com.anto426.unisdk.internal.network.firstString
+import com.anto426.unisdk.internal.network.objectOrNull
+import com.anto426.unisdk.internal.network.putNumericOrString
+import com.anto426.unisdk.model.SurveyAnswerOption
+import com.anto426.unisdk.model.SurveyCourse
+import com.anto426.unisdk.model.SurveyForm
+import com.anto426.unisdk.model.SurveyPage
+import com.anto426.unisdk.model.SurveyPageSubmission
+import com.anto426.unisdk.model.SurveyQuestion
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal fun UniBackendEngine.parseSurveyFirstPage(
-    payload: JsonElement,
-    fallbackUserCompId: String? = null,
-    fallbackQuestCompId: String? = null,
-): SurveyForm {
-    val root = payload as? JsonObject
-    val result = root?.get("result") ?: payload
+/**
+ * Parses `POST /api/v1/questionari/elenco` response data:
+ * `[{ academicYear, description, adsceId, compiled, enabled, modules: [{ description, professor, udId, tags }] }]`
+ */
+internal fun UniBackendEngine.extractSurveyCourses(
+    payload: JsonElement?,
+): List<SurveyCourse> {
+    val result = mutableListOf<SurveyCourse>()
+    extractObjects(payload).forEachIndexed { index, course ->
+        val courseId = course.firstString("adsceId", "courseId", "adCod", "adId")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return@forEachIndexed
+        val baseTitle = course.firstString("description", "courseTitle", "title", "des")
+            ?: "Questionario ${index + 1}"
+        val compiled = course.firstBoolean("compiled", "compilato") ?: false
+        val enabled = course.firstBoolean("enabled", "abilitato") ?: false
+        val adCod = course.firstString("adCod", "courseCode", "code") ?: courseId
 
-    val userCompId =
-        extractFirstSurveyString(result, "userCompId")
-            ?: root?.firstString("userCompId")
-            ?: fallbackUserCompId
-    val questCompId =
-        extractFirstSurveyString(result, "questCompId")
-            ?: root?.firstString("questCompId")
-            ?: fallbackQuestCompId
-    val pages =
-        extractSurveyPages(result).ifEmpty {
-            throw UniSdkException(
-                backendString(Res.string.backend_survey_page_not_found)
+        val modules = course.arrayOrNull("modules")
+        if (modules != null && modules.isNotEmpty()) {
+            modules.mapNotNull { it as? JsonObject }.forEach { module ->
+                val tags = module.firstDelimitedString("tags", "tagList", "tag_list")
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: return@forEach
+                val moduleTitle = module.firstString("description", "title")
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() && !it.equals(baseTitle, ignoreCase = true) }
+                val title = if (moduleTitle != null) "$baseTitle - $moduleTitle" else baseTitle
+                result += SurveyCourse(
+                    courseId = courseId,
+                    title = title,
+                    tagList = tags,
+                    adCod = adCod,
+                    professor = module.firstString("professor", "docente") ?: course.firstString("professor", "docente"),
+                    completed = compiled,
+                    enabled = enabled,
+                )
+            }
+        } else {
+            val tags = course.firstDelimitedString("tags", "tagList", "tag_list")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: return@forEachIndexed
+            result += SurveyCourse(
+                courseId = courseId,
+                title = baseTitle,
+                tagList = tags,
+                adCod = adCod,
+                professor = course.firstString("professor", "docente"),
+                completed = compiled,
+                enabled = enabled,
             )
         }
+    }
+    return result.distinctBy { "${it.courseId}|${it.tagList}" }
+}
 
+/**
+ * Parses `azione: "inizia"` response data:
+ * `{ compilation: "<token>", page: { pageId?, questions: [{ id, text, pageId, format, answers: [{ id, text, format }] }] } }`
+ */
+internal fun UniBackendEngine.parseSurveyStartResponse(
+    payload: JsonElement,
+): SurveyForm {
+    val root = payload as? JsonObject
+        ?: throw UniSdkException(backendString(Res.string.backend_survey_page_not_found))
+    val compilation = root.firstString("compilation", "questCompId")
+    val pageObj = root.objectOrNull("page")
+        ?: throw UniSdkException(backendString(Res.string.backend_survey_page_not_found))
+    val parsedPage = parseV1SurveyPage(pageObj, fallbackIndex = 0)
+    if (parsedPage.questions.isEmpty()) {
+        throw UniSdkException(backendString(Res.string.backend_survey_page_not_found))
+    }
     return SurveyForm(
-        userCompId = userCompId,
-        questCompId = questCompId,
+        userCompId = compilation,
+        questCompId = compilation,
+        pages = listOf(parsedPage),
+    )
+}
+
+/**
+ * Parses `azione: "pagine"` response data:
+ * `{ pages: [{ pageId, questions: [...] }] }`
+ */
+internal fun UniBackendEngine.parseSurveyPagesResponse(
+    payload: JsonElement,
+    compilation: String?,
+    fallbackUserCompId: String?,
+): SurveyForm {
+    val root = payload as? JsonObject
+    val pagesArray = root?.arrayOrNull("pages") ?: (payload as? JsonArray)
+        ?: throw UniSdkException(backendString(Res.string.backend_survey_page_not_found))
+    val pages = pagesArray
+        .mapIndexedNotNull { index, node ->
+            val obj = node as? JsonObject ?: return@mapIndexedNotNull null
+            parseV1SurveyPage(obj, fallbackIndex = index)
+        }
+        .filter { it.questions.isNotEmpty() }
+    if (pages.isEmpty()) {
+        throw UniSdkException(backendString(Res.string.backend_survey_page_not_found))
+    }
+    val resolvedCompilation = root?.firstString("compilation") ?: compilation
+    return SurveyForm(
+        userCompId = fallbackUserCompId?.takeIf { it.isNotBlank() } ?: resolvedCompilation,
+        questCompId = resolvedCompilation,
         pages = pages,
     )
 }
 
-private fun UniBackendEngine.extractFirstSurveyString(
-    element: JsonElement?,
-    key: String,
-): String? {
-    when (element) {
-        is JsonObject -> {
-            element.firstString(key)?.let { value -> return value }
-            element.values.forEach { child ->
-                extractFirstSurveyString(child, key)?.let { value -> return value }
-            }
+private fun parseV1SurveyPage(
+    pageObj: JsonObject,
+    fallbackIndex: Int,
+): SurveyPage {
+    val pageIdFromObj = pageObj.firstString("pageId", "page", "id")
+    val questionsArray = pageObj.arrayOrNull("questions") ?: JsonArray(emptyList())
+    val questions = questionsArray.mapNotNull { questionNode ->
+        val question = questionNode as? JsonObject ?: return@mapNotNull null
+        val questionId = question.firstString("id", "questionId") ?: return@mapNotNull null
+        val questionText = question.firstString("text", "questionText", "question", "title") ?: ""
+        val questionPageId = question.firstString("pageId", "page") ?: pageIdFromObj ?: (fallbackIndex + 1).toString()
+        val format = question.firstString("format", "questionFormat", "type")?.lowercase().orEmpty()
+        val explicitRequired = question.firstBoolean("required", "mandatory", "isRequired")
+        val explicitOptional = question.firstBoolean("optional", "isOptional")
+
+        val answersArray = question.arrayOrNull("answers") ?: JsonArray(emptyList())
+        val answers = answersArray.mapNotNull { answerNode ->
+            val answer = answerNode as? JsonObject ?: return@mapNotNull null
+            val answerId = answer.firstString("id", "answerId") ?: return@mapNotNull null
+            val answerText = answer.firstString("text", "answerText", "value") ?: ""
+            val answerFormat = answer.firstString("format")?.lowercase().orEmpty()
+            SurveyAnswerOption(
+                answerId = answerId,
+                answerText = answerText,
+                freeText = answerFormat == "open_text" || answerText.isSurveyFreeTextLabel(),
+            )
         }
 
-        is JsonArray -> {
-            element.forEach { child ->
-                extractFirstSurveyString(child, key)?.let { value -> return value }
-            }
-        }
+        val isMultiple = format == "multiple_choice" || format == "hybrid_multiple_choice"
+        val isHybrid = format == "hybrid_single_choice" || format == "hybrid_multiple_choice"
 
-        else -> Unit
+        SurveyQuestion(
+            questionId = questionId,
+            questionText = questionText,
+            answers = answers,
+            pageId = questionPageId,
+            multipleChoice = isMultiple,
+            freeTextEnabled = isHybrid || answers.any { it.freeText },
+            required = explicitRequired
+                ?: explicitOptional?.let { !it }
+                ?: !questionText.isSurveyOptionalQuestionLabel(),
+            requiredFromPayload = explicitRequired != null || explicitOptional != null,
+        )
     }
-    return null
+    val resolvedPageId = pageIdFromObj
+        ?: questions.firstOrNull()?.pageId?.takeIf { it.isNotBlank() }
+        ?: (fallbackIndex + 1).toString()
+    return SurveyPage(pageId = resolvedPageId, questions = questions)
 }
 
-private fun UniBackendEngine.extractSurveyPages(element: JsonElement?): List<SurveyPage> {
-    return when (element) {
-        is JsonArray -> element.flatMap { node -> extractSurveyPages(node) }
-        is JsonObject -> {
-            val paragraphArray =
-                (element["paragraph"] as? JsonArray)
-                    ?: (element["paragraphs"] as? JsonArray)
-            if (paragraphArray != null) {
-                parseSurveyParagraphs(paragraphArray)
-            } else {
-                listOfNotNull(
-                    element["result"],
-                    element["data"],
-                    element["pages"],
-                )
-                    .flatMap { child -> extractSurveyPages(child) }
-            }
+internal fun buildV1SurveyPageSubmission(page: SurveyPageSubmission): JsonObject = buildJsonObject {
+    putNumericOrString("pageId", page.pageId)
+    put("answers", buildJsonArray {
+        page.ansBodyDto.forEach { answer ->
+            add(buildJsonObject {
+                putNumericOrString("questionId", answer.questionId)
+                putNumericOrString("answerId", answer.answerId)
+                put("text", answer.answerBody)
+            })
         }
-
-        else -> emptyList()
-    }
+    })
 }
 
-private fun UniBackendEngine.parseSurveyParagraphs(
-    paragraphArray: JsonArray,
-): List<SurveyPage> {
-    return paragraphArray.mapIndexedNotNull { index, node ->
-        val paragraph = node as? JsonObject ?: return@mapIndexedNotNull null
-        val pageId =
-            paragraph.firstString("pageId", "id", "paragraphId")
-                ?: (index + 1).toString()
-        val questionsArray =
-            paragraph["questions"] as? JsonArray ?: JsonArray(emptyList())
-        val questions =
-            questionsArray.mapNotNull { questionNode ->
-                val question =
-                    questionNode as? JsonObject
-                        ?: return@mapNotNull null
-                val questionId =
-                    question.firstString("questionId", "id")
-                        ?: return@mapNotNull null
-                val questionText =
-                    question.firstString(
-                        "questionText",
-                        "question",
-                        "text",
-                        "title"
-                    )
-                        ?: ""
-                val questionFormat =
-                    question.firstString(
-                        "questionFormat",
-                        "format",
-                        "type",
-                    )
-                        ?.uppercase()
-                        .orEmpty()
-                val explicitRequired =
-                    question.firstBoolean(
-                        "required",
-                        "mandatory",
-                        "obbligatorio",
-                        "isRequired",
-                        "isMandatory",
-                        "requiredFlg",
-                        "mandatoryFlg",
-                        "obbligatorioFlg",
-                    )
-                val explicitOptional =
-                    question.firstBoolean(
-                        "optional",
-                        "opzionale",
-                        "facoltativo",
-                        "isOptional",
-                        "optionalFlg",
-                        "opzionaleFlg",
-                    )
-                val answersArray =
-                    question["answers"] as? JsonArray
-                        ?: JsonArray(emptyList())
-                val answers =
-                    answersArray.mapNotNull { answerNode ->
-                        val answer =
-                            answerNode as? JsonObject
-                                ?: return@mapNotNull null
-                        val answerId =
-                            answer.firstString("answerId", "id")
-                                ?: return@mapNotNull null
-                        val answerText =
-                            answer.firstString(
-                                "answerText",
-                                "text",
-                                "value"
-                            )
-                                ?: ""
-                        SurveyAnswerOption(
-                            answerId = answerId,
-                            answerText = answerText,
-                            freeText = answerText.isSurveyFreeTextLabel(),
-                        )
-                    }
-
-                SurveyQuestion(
-                    questionId = questionId,
-                    questionText = questionText,
-                    answers = answers,
-                    pageId = pageId,
-                    multipleChoice = questionFormat == "MULTIPLE_CHOICE",
-                    freeTextEnabled =
-                        questionFormat.contains("HYBRID") ||
-                                answers.any { answer -> answer.freeText },
-                    required =
-                        explicitRequired
-                            ?: explicitOptional?.let { optional -> !optional }
-                            ?: !questionText.isSurveyOptionalQuestionLabel(),
-                    requiredFromPayload =
-                        explicitRequired != null || explicitOptional != null,
-                )
-            }
-
-        SurveyPage(pageId = pageId, questions = questions)
-    }
+internal fun buildV1SurveyPagesArray(pages: List<SurveyPageSubmission>): JsonArray = buildJsonArray {
+    pages.forEach { page -> add(buildV1SurveyPageSubmission(page)) }
 }
 
 private fun String.isSurveyFreeTextLabel(): Boolean {
     val normalized = trim().lowercase()
     return normalized == "altro" ||
-            normalized == "ulteriori suggerimenti" ||
-            normalized.contains("suggeriment")
+        normalized == "ulteriori suggerimenti" ||
+        normalized.contains("suggeriment")
 }
 
 private fun String.isSurveyOptionalQuestionLabel(): Boolean {
     val normalized = trim().lowercase()
     return normalized.contains("suggeriment") ||
-            normalized.contains("comment") ||
-            normalized.contains("osservazion")
+        normalized.contains("comment") ||
+        normalized.contains("osservazion")
 }
-
-internal fun UniBackendEngine.parseSurveyCompilationStatus(payload: JsonElement?): Boolean {
-    val root = payload as? JsonObject ?: return false
-    root.firstBoolean("result", "compiled", "surveyCompilationStatus", "status")?.let {
-        return it
-    }
-    root.firstInt("result", "status", "statoLink")?.let {
-        return it == 1
-    }
-    root.objectOrNull("result")?.let { resultObj ->
-        resultObj.firstBoolean("compiled", "status")?.let {
-            return it
-        }
-        resultObj.firstInt("statoLink", "status")?.let {
-            return it == 1
-        }
-    }
-    return false
-}
-
-internal fun UniBackendEngine.buildSurveySaveBody(request: SurveySaveRequest): JsonObject {
-    return buildJsonObject {
-        put("studentId", request.studentId)
-        put("userCompId", request.userCompId)
-        put("questCompId", request.questCompId)
-        put(
-            "surveyPageDtos",
-            buildJsonArray {
-                request.surveyPageDtos.forEach { page ->
-                    add(
-                        buildJsonObject {
-                            put("pageId", page.pageId)
-                            put(
-                                "ansBodyDto",
-                                buildJsonArray {
-                                    page.ansBodyDto
-                                        .forEach { answer
-                                            ->
-                                            add(
-                                                buildSurveyAnswerBody(
-                                                    answer
-                                                )
-                                            )
-                                        }
-                                },
-                            )
-                        }
-                    )
-                }
-            },
-        )
-    }
-}
-
-internal fun UniBackendEngine.buildSurveyCompiledBody(
-    request: SurveySaveRequest,
-): JsonObject =
-    buildJsonObject {
-        put("compiledSurveyDto", buildSurveySaveBody(request))
-    }
-
-private fun UniBackendEngine.buildSurveyAnswerBody(answer: SurveyAnswerSubmission): JsonObject {
-    return buildJsonObject {
-        put("questionId", answer.questionId)
-        put("answerId", answer.answerId)
-        put("answerBody", answer.answerBody)
-    }
-}
-
-internal suspend fun UniBackendEngine.loadSurveyPayload(user: BackendUser): JsonElement? {
-    val matId = user.matId
-    var firstError: Throwable? = null
-    val proxyListPayload =
-        if (matId.isNullOrBlank()) {
-            null
-        } else {
-            try {
-                getSurveyProxyJson(
-                    user = user,
-                    endpointTemplate = ApiConfig.surveyListProxyEndpoint,
-                    queryParams = mapOf("matId" to matId),
-                )
-            } catch (cancellation: kotlinx.coroutines.CancellationException) {
-                throw cancellation
-            } catch (error: Throwable) {
-                if (error is UniSdkFailure && error.errorCode in setOf(
-                        UniSdkErrorCode.SESSION_INVALID,
-                        UniSdkErrorCode.PASSWORD_INVALID,
-                        UniSdkErrorCode.AUTH_INVALID_CREDENTIALS,
-                        UniSdkErrorCode.SESSION_EXPIRED_LOGIN_AGAIN,
-                    )) throw error
-                firstError = error
-                null
-            }
-        }
-    val statusPayload =
-        if (matId.isNullOrBlank()) {
-            null
-        } else {
-            try {
-                getAcademicJson(
-                    user = user,
-                    endpointTemplate = ApiConfig.surveyStatusEndpoint,
-                    pathParams = mapOf("matId" to matId),
-                    queryParams =
-                        mapOf(
-                            "questFilter" to "A",
-                            "optionalFields" to "statoLink",
-                            "fields" to "adsceId,statoLink",
-                        ),
-                )
-            } catch (cancellation: kotlinx.coroutines.CancellationException) {
-                throw cancellation
-            } catch (error: Throwable) {
-                if (error is UniSdkFailure && error.errorCode in setOf(
-                        UniSdkErrorCode.SESSION_INVALID,
-                        UniSdkErrorCode.PASSWORD_INVALID,
-                        UniSdkErrorCode.AUTH_INVALID_CREDENTIALS,
-                        UniSdkErrorCode.SESSION_EXPIRED_LOGIN_AGAIN,
-                    )) throw error
-                if (firstError == null) firstError = error
-                null
-            }
-        }
-    val syncPayload =
-        if (proxyListPayload == null) {
-            optionalRemoteValue { getSyncJson(user = user, serviceId = SyncServiceId.SURVEYS, params = JsonNull) }
-        } else {
-            null
-        }
-
-    if (syncPayload == null && proxyListPayload == null && statusPayload == null) {
-        val errorToThrow = firstError
-        if (errorToThrow != null) throw errorToThrow
-        return null
-    }
-
-    return buildJsonObject {
-        syncPayload?.let { put("syncSurveyPayload", it) }
-        proxyListPayload?.let { put("proxySurveyPayload", it) }
-        statusPayload?.let { put("surveyStatusPayload", it) }
-    }
-}
-
-internal fun UniBackendEngine.extractSurveyCourses(
-    payload: JsonElement?,
-): List<SurveyCourse> {
-    val root = payload as? JsonObject
-    val surveyPayloads =
-        if (root != null) {
-            listOfNotNull(
-                root["proxySurveyPayload"],
-                root["syncSurveyPayload"],
-            )
-        } else {
-            listOfNotNull(payload)
-        }
-    val statusPayload = root?.get("surveyStatusPayload")
-
-    val statusByCourseId = mutableMapOf<String, JsonObject>()
-    extractObjectsDeep(statusPayload).forEach { item ->
-        val key =
-            item.firstString("adsceId", "courseId", "adCod", "adId")
-                ?: return@forEach
-        statusByCourseId[key] = item
-    }
-
-    val candidates = mutableListOf<JsonObject>()
-
-    surveyPayloads.forEach { surveyPayload ->
-        extractObjectsDeep(surveyPayload).forEach { item ->
-            val modules = item["modules"] as? JsonArray
-            if (modules != null) {
-                modules.mapNotNull { it as? JsonObject }.forEach { module ->
-                    val merged =
-                        JsonObject(
-                            item.toMutableMap().apply {
-                                putAll(module)
-                                remove("modules")
-                            },
-                        )
-                    candidates += merged
-                }
-            }
-
-            val splitCourses = item["splitCourses"] as? JsonArray
-            if (splitCourses != null) {
-                splitCourses.mapNotNull { it as? JsonObject }.forEach { splitCourse ->
-                    val merged =
-                        JsonObject(
-                            item.toMutableMap().apply {
-                                putAll(splitCourse)
-                                remove("splitCourses")
-                            },
-                        )
-                    candidates += merged
-                }
-            }
-
-            if (looksLikeSurveyItem(item)) {
-                candidates += item
-            }
-        }
-    }
-
-    return candidates
-        .distinctBy { surveyIdentityKey(it) }
-        .mapIndexedNotNull { index, item ->
-            val courseId =
-                item.firstString("courseId", "adsceId", "adCod", "adId")
-                    ?.trim()
-                    ?.takeIf(String::isNotEmpty)
-                    ?: return@mapIndexedNotNull null
-            val statusItem = statusByCourseId[courseId]
-            if (statusByCourseId.isNotEmpty() && statusItem == null) {
-                return@mapIndexedNotNull null
-            }
-
-            val title =
-                item.firstString(
-                    "courseTitle",
-                    "titolo",
-                    "title",
-                    "des",
-                    "description",
-                    "nome",
-                    "name",
-                    "questionario",
-                    "survey",
-                )
-                    ?: "Questionario ${index + 1}"
-
-            val tags =
-                item.firstDelimitedString("tags", "tagList", "tag_list")
-                    ?.trim()
-                    ?.takeIf(String::isNotEmpty)
-                    ?: return@mapIndexedNotNull null
-
-            val statoLink =
-                statusItem?.firstInt("statoLink", "statusLink", "stato_link")
-                    ?: item.firstInt("statoLink", "statusLink", "stato_link")
-            val compiled =
-                statusItem?.firstBoolean("compiled", "compilato")
-                    ?: statoLink?.let { it == 1 }
-                    ?: item.firstBoolean("compiled", "compilato")
-            val enabled =
-                statusItem?.firstBoolean("enabled", "abilitato")
-                    ?: statoLink?.let { it != 0 }
-                    ?: item.firstBoolean("enabled", "abilitato")
-                    ?: false
-
-            SurveyCourse(
-                courseId = courseId,
-                title = title,
-                tagList = tags,
-                adCod = item.firstString("adCod", "courseCode", "codice") ?: courseId,
-                professor = item.firstString("professor", "docente"),
-                completed = compiled == true,
-                enabled = enabled,
-            )
-        }
-        .distinctBy { course -> "${course.courseId}|${course.tagList}" }
-}
-
-private fun looksLikeSurveyItem(item: JsonObject): Boolean =
-    item.firstString(
-        "courseTitle",
-        "questionario",
-        "survey",
-        "titolo",
-        "title",
-        "module",
-        "modulo",
-        "tagList",
-    ) != null ||
-        item.firstInt("statoLink", "statusLink", "stato_link") != null ||
-        item.firstString("courseId", "adsceId", "adCod", "adId") != null
-
-private fun surveyIdentityKey(item: JsonObject): String =
-    listOfNotNull(
-        item.firstString("courseId", "adsceId", "id", "questionnaireId"),
-        item.firstString("module", "modulo"),
-        item.firstString("moduleNumber", "moduleNo", "numeroModulo", "numModulo"),
-        item.firstString("professor", "docente"),
-        item.firstString("tags"),
-        item.firstDelimitedString("tagList", "tag_list"),
-        item.firstString("userCompId"),
-        item.firstString("questCompId"),
-        item.firstString(
-            "courseTitle",
-            "title",
-            "titolo",
-            "questionario",
-            "survey",
-        ),
-    )
-        .joinToString("|")
-        .ifBlank { item.toString() }
-

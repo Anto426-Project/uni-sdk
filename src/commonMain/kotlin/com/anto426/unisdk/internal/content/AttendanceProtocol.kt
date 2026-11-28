@@ -15,9 +15,10 @@ import com.anto426.unisdk.internal.network.firstString
 import com.anto426.unisdk.internal.network.objectOrNull
 import com.anto426.unisdk.internal.network.optionalRemoteValue
 import com.anto426.unisdk.internal.network.parseJson
-import com.anto426.unisdk.internal.network.postJson
+import com.anto426.unisdk.internal.network.postV1Raw
 import com.anto426.unisdk.internal.profile.todayIsoDate
 import com.anto426.unisdk.internal.session.BackendUser
+import com.anto426.unisdk.internal.session.resolveActiveToken
 import com.anto426.unisdk.internal.update.sha256Hex
 import com.anto426.unisdk.model.AttendanceRecord
 import kotlin.math.PI
@@ -141,92 +142,62 @@ internal suspend fun UniBackendEngine.submitAttendanceRegistration(
     deviceLongitude: Double?,
     deviceAccuracyMeters: Double?,
 ): String {
-    val token =
-        user.token ?: throw UniSdkException(localized(Res.string.backend_token_missing))
-    val password =
-        user.password
-            ?: throw UniSdkException(localized(Res.string.backend_password_missing))
-    val code =
-        qrCode.trim().takeIf { it.isNotBlank() }
-            ?: throw UniSdkArgumentException(localized(Res.string.backend_attendance_qr_required))
+    val activeToken = resolveActiveToken(user)
+    val code = qrCode.trim().takeIf { it.isNotBlank() }
+        ?: throw UniSdkArgumentException(localized(Res.string.backend_attendance_qr_required))
 
     val qrGeo = parseQrCoordinates(code)
-    val locationValidation =
-        qrGeo?.let {
-            validateAttendanceLocation(
-                qrGeo = it,
-                deviceLatitude = deviceLatitude,
-                deviceLongitude = deviceLongitude,
-                deviceAccuracyMeters = deviceAccuracyMeters,
-            )
-        }
-            ?: AttendanceLocationValidation(
-                verified = false,
-                shouldBlock = false,
-                distanceMeters = null,
-                toleranceMeters = null,
-                deviceLatitude = deviceLatitude,
-                deviceLongitude = deviceLongitude,
-                deviceAccuracyMeters = deviceAccuracyMeters,
-            )
+    val locationValidation = qrGeo?.let {
+        validateAttendanceLocation(
+            qrGeo = it,
+            deviceLatitude = deviceLatitude,
+            deviceLongitude = deviceLongitude,
+            deviceAccuracyMeters = deviceAccuracyMeters,
+        )
+    } ?: AttendanceLocationValidation(
+        verified = false,
+        shouldBlock = false,
+        distanceMeters = null,
+        toleranceMeters = null,
+        deviceLatitude = deviceLatitude,
+        deviceLongitude = deviceLongitude,
+        deviceAccuracyMeters = deviceAccuracyMeters,
+    )
 
     if (qrGeo != null && locationValidation.shouldBlock) {
-        throw UniSdkArgumentException(
-            localized(Res.string.backend_attendance_location_too_far)
-        )
+        throw UniSdkArgumentException(localized(Res.string.backend_attendance_location_too_far))
     }
 
-    val hashPayload = "${todayIsoDate()}-$token"
+    // UniMol 4.0.0 `/api/v1/presenze/registraPresenza` sends Bearer header +
+    // `{ code, hash, locationVerified, posizione?: { latitude, longitude, accuracy } }`.
+    val hashPayload = "${todayIsoDate()}-$activeToken"
     val payload = buildJsonObject {
-        put("token", token)
-        put("pass", password)
-        put("password", password)
-        put("codice", code)
         put("code", code)
         put("hash", sha256Hex(hashPayload))
         put("locationVerified", locationValidation.verified)
-        qrGeo?.let {
-            put("qrLat", it.latitude)
-            put("qrLon", it.longitude)
-            put("qrAccuracy", it.accuracyMeters)
-        }
-        locationValidation.distanceMeters?.let { distance ->
-            put("distanceFromQr", distance)
-        }
-        locationValidation.toleranceMeters?.let { tolerance ->
-            put("distanceTolerance", tolerance)
-        }
-        locationValidation.deviceLatitude?.let { lat ->
-            put("lat", lat)
-            put("latitude", lat)
-        }
-        locationValidation.deviceLongitude?.let { lon ->
-            put("lon", lon)
-            put("longitude", lon)
-        }
-        locationValidation.deviceAccuracyMeters?.let { accuracy ->
-            put("accuracy", accuracy)
-            put("deviceAccuracy", accuracy)
+        if (locationValidation.deviceLatitude != null && locationValidation.deviceLongitude != null) {
+            put("posizione", buildJsonObject {
+                put("latitude", locationValidation.deviceLatitude)
+                put("longitude", locationValidation.deviceLongitude)
+                locationValidation.deviceAccuracyMeters?.let { put("accuracy", it) }
+            })
         }
     }
 
-    val response =
-        runCatching { postJson(ApiConfig.registerAttendanceEndpoint, payload) }
-            .getOrElse { error ->
-                throw UniSdkException(
-                    error.message
-                        ?: localized(Res.string.backend_attendance_register_network_error)
-                )
-            }
+    val response = postV1Raw(ApiConfig.registerAttendanceEndpoint, user, payload)
+    response.backendFailure(UniSdkErrorCode.ATTENDANCE_REGISTER_FAILED)?.let { failure ->
+        throw failure
+    }
 
     val root = response.payload as? JsonObject
-    val esito = root?.firstString("esito", "status", "result")?.trim()?.lowercase()
+    val dataObj = root?.objectOrNull("data")
+    val esito = (dataObj ?: root)?.firstString("esito", "status", "result")?.trim()?.lowercase()
     val isSuccess = esito == null || esito == "success" || esito == "ok" || esito == "1"
     if (response.statusCode !in 200..299 || !isSuccess) {
-        throw UniSdkException(UniSdkErrorCode.ATTENDANCE_REGISTER_FAILED)
+        throw UniSdkException(UniSdkErrorCode.ATTENDANCE_REGISTER_FAILED, httpStatus = response.statusCode)
     }
 
-    return root?.firstString("messaggio", "message")?.takeIf { it.isNotBlank() }
+    return (dataObj ?: root)?.firstString("messaggio", "message")?.takeIf { it.isNotBlank() }
         ?: localized(Res.string.backend_attendance_register_success)
 }
 
@@ -294,37 +265,21 @@ internal fun UniBackendEngine.parseAttendanceHistory(
 }
 
 internal suspend fun UniBackendEngine.loadAttendancePayload(user: BackendUser): JsonElement? {
-    val token = user.token ?: return null
-    val password = user.password ?: return null
-    val payload = buildJsonObject {
-        put("token", token)
-        put("pass", password)
-    }
-
-    val attendanceResponse =
-        optionalRemoteValue {
-            postJson(ApiConfig.attendanceEndpoint, payload).also { response ->
-                val failure = response.backendFailure(UniSdkErrorCode.REMOTE_REQUEST_FAILED)
-                if (failure?.errorCode in setOf(UniSdkErrorCode.SESSION_INVALID, UniSdkErrorCode.PASSWORD_INVALID)) {
-                    throw failure!!
-                }
+    val attendanceResponse = optionalRemoteValue {
+        postV1Raw(ApiConfig.attendanceEndpoint, user).also { response ->
+            val failure = response.backendFailure(UniSdkErrorCode.REMOTE_REQUEST_FAILED)
+            if (failure?.errorCode in setOf(UniSdkErrorCode.SESSION_INVALID, UniSdkErrorCode.PASSWORD_INVALID)) {
+                throw failure!!
             }
         }
-    val locationResponse =
-        optionalRemoteValue { postJson(ApiConfig.locationEndpoint, payload) }
-
-    if (attendanceResponse == null && locationResponse == null) {
-        return null
     }
+    val locationResponse = optionalRemoteValue { postV1Raw(ApiConfig.locationEndpoint, user) }
 
-    val attendancePayload =
-        attendanceResponse?.takeIf { it.statusCode in 200..299 }?.payload
-    val locationPayload =
-        locationResponse?.takeIf { it.statusCode in 200..299 }?.payload
+    if (attendanceResponse == null && locationResponse == null) return null
 
-    if (attendancePayload == null && locationPayload == null) {
-        return null
-    }
+    val attendancePayload = attendanceResponse?.takeIf { it.statusCode in 200..299 }?.payload
+    val locationPayload = locationResponse?.takeIf { it.statusCode in 200..299 }?.payload
+    if (attendancePayload == null && locationPayload == null) return null
 
     return buildJsonObject {
         attendancePayload?.let { put("attendancePayload", it) }
