@@ -1,128 +1,153 @@
-# Backend protocol: UniMol 3.8.6
+# Backend protocol: UniMol 4.0.0
 
-The protocol was checked against the Android APK extracted on 16 October 2026
-(package `it.unimol.app.studenti`, version code `30806`). The source of truth for
-routing and request fields is the official client's bundled service catalogue and
-its actual call sites. HTTP tests use fixture responses; no personal account was
-used for authenticated verification.
+The protocol was checked against the Android APK extracted on 28 November 2026
+(package `it.unimol.app.studenti`, version `4.0.0`, version code `40000`). The
+source of truth for routing, wire headers, authentication and request/response
+schemas is the official client's bundled API catalogue and call sites. HTTP
+tests use `MockEngine` fixture responses; no personal account was used for
+authenticated verification.
 
-## Registration and authentication
+## Wire protocol v2 & transport headers
 
-Registration now uses:
+All calls target `https://app.unimol.it/api/v1/...` and send the v2 wire headers:
 
-1. `POST /3_0/api/attestation/challenge.php` with `{"purpose":"registration"}`.
-2. `POST /3_0/api/registra.php` with `payload_json`, a JSON string containing
-   `user`, `pass`, `matricola`, `cds_id`, `dip_id` and `tokenNotifiche`.
-3. If verification is enabled, an `attestation` object bound to that exact payload
-   and challenge is also required. If disabled, the `payload_json` envelope is
-   still sent. A missing/malformed verification flag is an error, not permission
-   to skip verification.
+- `X-Session-Protocol: 2`
+- `X-App-Version: 4.0.0`
+- `X-App-Platform: android` (or `ios`)
+- `Authorization: Bearer <token>` on every authenticated endpoint (`token` is
+  never duplicated in the JSON body).
 
-The server returned `verification_enabled: false` for the unauthenticated
-registration and chat challenge probes on 16 October 2026 at 09:42 Europe/Rome.
-This observation is not cached or assumed by the SDK: every registration reads
-the flag from the server. The SDK does not fall back to an unwrapped login or to
-`loginCheck.php` if registration is rejected. A profile must include a session
-token before it can be considered authenticated; career selection remains a
-separate result, including when the server has not activated the chosen career.
+Every v1 response is wrapped in a `{"data": ...}` envelope that is validated
+and unwrapped before domain parsing. Empty arrays are valid results; missing or
+null envelopes and malformed responses raise explicit errors rather than
+returning empty lists.
 
-`RegistrationAttestationProvider` is an optional native integration supplied to
-`RemoteUniBackendService` (or its engine). It receives the serialized payload,
-challenge, challenge ID and the base64url SHA-256 request hash with no padding.
-It returns an Android integrity token or an iOS key ID/assertion. Native key
-registration and platform integration belong to the provider. The backend must
-accept the consuming app's identity; installing a provider does not make UniApp
-the official UniMol app. The SDK does not ship an attestation bypass or a native
-Play Integrity/App Attest implementation.
+Legacy `/3_0/api/*.php`, `sincronizza.php`, `getSession.php`, `loginCheck.php`,
+`sync.faufas.it`, direct Cineca `e3rest/api` routes and `trasporti.unimol.it`
+HTML scraping have been removed.
 
-Without a provider, enabled verification raises `UNI_AUTH_ATTESTATION_REQUIRED`
-before credentials are sent to `registra.php`. Provider errors raise
-`UNI_AUTH_ATTESTATION_FAILED`. Invalid challenge replies raise
-`UNI_AUTH_CHALLENGE_INVALID`. Unknown registration refusals use
-`UNI_AUTH_REGISTRATION_FAILED`, preserving known backend error codes rather than
-assuming HTTP 400/401/403 always means a wrong password. Credentials and native
-tokens must not be logged or persisted by a provider.
+## Registration, attestation & automatic token renewal
 
-## Academic routing decision
+1. `POST /api/v1/sessione/attestazione/challenge` with `{"purpose":"registration"}`
+   returns `{"data": {"verification_enabled": ..., "challenge": ..., "challenge_id": ...}}`.
+2. `POST /api/v1/sessione/registra` receives `{"payload_json": "<json>"}` containing
+   `user`, `pass`, `matricola`, `cds_id`, `dip_id`, and `tokenNotifiche` (plus
+   `attestation` when verification is enabled). The server returns
+   `{"data": {"profilo": {..., "token": "...", "ttl": ...}}}` or
+   `{"data": {"carriere": [...]}}` for multi-career selection.
+3. No fallback to unwrapped login or `loginCheck.php` exists. A profile must
+   carry a session token before it is considered authenticated.
 
-Known academic services now use `sincronizza.php` with `token`, `uuid`,
-`id_servizio`, `pass` and `params`. The proxy's `data` envelope is validated and
-removed before existing academic parsers run. Empty arrays are valid results;
-missing/null data and malformed responses are not silently converted to empty
-lists. JSON-encoded object/array data is also supported.
+`RegistrationAttestationProvider` (in `com.anto426.unisdk.session`) remains an
+optional native integration supplied via `UniClientConfig` when constructing
+`UniClient`. Without a provider,
+enabled verification raises `UNI_AUTH_ATTESTATION_REQUIRED` before credentials
+are sent. Provider errors raise `UNI_AUTH_ATTESTATION_FAILED`, invalid challenge
+replies raise `UNI_AUTH_CHALLENGE_INVALID`, and unknown registration refusals
+raise `UNI_AUTH_REGISTRATION_FAILED`. Credentials and native tokens must not be
+logged or persisted by a provider.
 
-| Remote ID | Service | Request params |
+### Session renewal (`rinnovaSessione`)
+
+- Proactive renewal: when the remaining lifetime of the current token is
+  `<= min(3600s, ttl / 4)`, the engine renews it before sending the request.
+- Reactive renewal: when any authenticated v1 endpoint responds with HTTP `401`
+  and `error == "TOKEN_EXPIRED"` (or `codice == -14`), the engine acquires a
+  single-flight lock, calls `POST /api/v1/sessione/rinnovaSessione` with
+  `{"token": "<old>", "pass": "<password>"}` (no `Authorization` header),
+  verifies the returned `data.username` matches the active user, updates the
+  active token and `ttl` in memory and in `SessionVault`, and retries the
+  original request once with the new Bearer token.
+
+## Endpoint catalogue (`/api/v1`)
+
+### Session & profile
+
+| Endpoint | Request body | Purpose |
 |---|---|---|
-| 1001 | Available exam rounds | `matId`, `q` |
-| 1003 | Exam reservations | `matId` |
-| 1004 | Reserved exam detail | `cdsId`, `adId`, `appId` |
-| 1100 | Taxes | `persId` |
-| 1101 | Averages | `matId` |
-| 1102 | Academic record | `matId` |
-| 1103 | Syllabus/course detail | `matId`, `adsceId` |
-| 1104 | Teaching staff | `aaOffId`, `cdsOffId`, `adCod` |
-| 1108 | Study-plan metadata | `stuId`, optional `statoPiano`, `order` |
-| 1109 | Complete study plan | `stuId`, `pianoId` |
-| 1111 | Credit requirements | `cdsId` |
-| 1112 | Student badge | `stuId` |
-| 1113 | Survey status | no explicit params; identity from active session |
+| `POST /sessione/attestazione/challenge` | `{"purpose":"registration"}` | Registration attestation challenge |
+| `POST /sessione/registra` | `{"payload_json": "...", "attestation"?: ...}` | Login & career registration |
+| `POST /sessione/rinnovaSessione` | `{"token", "pass"}` | Single-flight token renewal |
+| `POST /sessione/dispositivi` | `{}` | Session validation & connected devices (`id`, `local`) |
+| `POST /sessione/disconnetti` | `{}` or `{"device_id"}` | Logout current or remote device |
+| `POST /sessione/aggiornaDeviceInfo` | device metadata | Update connected device metadata |
+| `POST /sessione/aggiornaTokenNotifiche` | `{"tokenNotifiche"}` | Register push notification token |
+| `POST /profilo/fototessera` | `{}` | Official ID photo |
 
-The default exam query is `APPELLI_PRENOTABILI_E_FUTURI`; study-plan metadata
-defaults to `order=-pianoId`. Only the fields allowed by that service's catalogue
-entry are forwarded. The offers endpoint (1110) stays a direct Cineca GET,
-matching the official app. Unknown endpoints fail locally instead of selecting
-an unverified direct route.
+### Career, exams, taxes & surveys
 
-IDs 2001/2002/2003 represent client-side aggregations, not remote fallback
-services. Available/booked exam aggregation now uses 1001/1003 and 1004 for
-confirmed booking details. As in the official app, only reservations with state
-`F` are considered confirmed. Missing states/IDs fail loading rather than
-publishing a misleading empty booking list. Cancellation requires a matching,
-currently confirmed server reservation and uses its IDs; it does not guess an
-activity ID from another ID or fall back to stale display data after a refusal.
+| Endpoint | Request body | Purpose |
+|---|---|---|
+| `POST /carriera/medie` | `{}` | Averages (`arithmeticAverage`, `weightedAverage`, `degreeBase`) |
+| `POST /carriera/libretto` | `{}` | Academic record (normalized camelCase, boolean `lode`, `examDate`) |
+| `POST /carriera/ordinamenti` | `{}` | Credit requirements (`maxCfu`) |
+| `POST /carriera/piani` | `{}` | Study-plan metadata |
+| `POST /carriera/pianoCompleto` | `{"piano_id"}` | Complete study plan |
+| `POST /carriera/syllabus` | `{"adsce_id"}` | Course syllabus (`contents`, `educationalObjectives`, `bookSuggested`) |
+| `POST /carriera/docentiInsegnamento` | `{"aaOffId", "cdsOffId", "adCod"}` | Teaching staff |
+| `POST /carriera/tasse` | `{}` | Taxes & payment status (with `invoiceId`, `academicYear`, `debitDate`, `paymentDate`) |
+| `POST /tasse/dettaglio` | `{"invoiceId"}` | Tax invoice detail, PagoPA notice/QR data & line items |
+| `POST /tasse/quietanza` | `{"invoiceId", "lang"}` | Trusted PDF receipt download URL |
+| `POST /carriera/questionari` | `{}` | Survey completion status |
+| `POST /esami/appelliDisponibili` | `{"q"}` | Available exam rounds (default `APPELLI_PRENOTABILI_E_FUTURI`) |
+| `POST /esami/prenotazioni` | `{}` | Enriched booked exam rounds (no N+1 detail calls) |
+| `POST /esami/prenotaAppello` | `{"ad_id", "app_id", "adsce_id", "cds_id"}` | Book exam round |
+| `POST /esami/cancellaPrenotazione` | `{"ad_id", "app_id", "adsce_id", "cds_id"?}` | Cancel confirmed reservation |
+| `POST /esami/dettaglioAppello` | `{"cds_id", "ad_id", "app_id"}` | Exam round students & committee |
+| `POST /questionari/elenco` | `{}` | Native survey list |
+| `POST /questionari/compilazione` | `{"azione": "inizia"\|"pagine"\|"conferma", ...}` | Native survey compilation |
 
-There is deliberately no automatic direct-Cineca fallback on proxy failure.
-Such a fallback would hide session/password errors, create inconsistent snapshots
-and make service availability look like a successful empty result. Direct
-Cineca access could be a separate explicit integration in the future, after
-independent contract and lifecycle validation. This change does not claim those
-public Cineca endpoints were removed; it aligns the SDK's default path with the
-observed official client.
+### Content, attendance, professor & transport
+
+| Endpoint | Request body | Purpose |
+|---|---|---|
+| `POST /contenuti/news` | `{}` | Unified news feed |
+| `POST /contenuti/rubrica` | `{}` | University directory |
+| `POST /documenti/elenco` | `{"limit", "offset", "sort", "q"?}` | Full-text search of university documents |
+| `POST /presenze/presenzeUtente` | `{}` | Attendance history |
+| `POST /presenze/getLocation` | `{}` | Campus geofence locations |
+| `POST /presenze/registraPresenza` | `{"code", "hash", "locationVerified", "posizione"?: ...}` | Register attendance |
+| `POST /docente/appelli` | `{}` | Professor active exam rounds |
+| `POST /docente/archivioAppelli` | `{}` | Professor archived exam rounds |
+| `POST /docente/insegnamenti` | `{}` | Professor teachings |
+| `POST /docente/tesi` | `{}` | Thesis students |
+| `POST /docente/verbali` | `{}` | Exam reports |
+| `POST /trasporti/trasporti` | `{"azione": "riepilogo"\|"calendario"\|"prenota"\|"cancella"\|"abbonamento"\|"requisiti"\|"invia"\|"annulla"\|"notifiche"\|"notifica_posto", ...}` | Full native UniMol transport API |
+| `POST /trasporti/moduloAbbonamento` | `{"abbonamento_id"}` | Trusted transport subscription PDF URL |
+
+For transport bookings, `client.transport` (`TransportApi`) reuses the active
+`UniSession` Bearer token directly without a separate transport session.
+Tickets no longer expose portal image URLs: `TransportBooking.number` holds the
+`codice` string used to render a local Code 128 barcode.
 
 ## Error semantics
 
 | Backend signal | Stable SDK code |
 |---|---|
-| `SESSION_INVALID`, -9 (legacy -2) | `UNI_SESSION_INVALID` |
-| `PASSWORD_INVALID`, -8 | `UNI_PASSWORD_INVALID` |
-| `CINECA_UNAVAILABLE`, -12/-13 | `UNI_CINECA_UNAVAILABLE` |
+| HTTP `401` + `TOKEN_EXPIRED` / `-14` | Automatic renewal via `/sessione/rinnovaSessione` + 1 retry |
+| `SESSION_INVALID`, `-9` (legacy `-2`) | `UNI_SESSION_INVALID` |
+| `PASSWORD_INVALID`, `-8` | `UNI_PASSWORD_INVALID` |
+| HTTP `426` / `APP_UPDATE_REQUIRED` | `UNI_APP_AVAILABILITY_UPDATE_REQUIRED` |
+| HTTP `429` / `TOO_MANY_ATTEMPTS`, `-3` | `UNI_TOO_MANY_ATTEMPTS` |
+| `CINECA_UNAVAILABLE`, `-12`/`-13` | `UNI_CINECA_UNAVAILABLE` |
 | `APP_BACKEND_UNAVAILABLE` | `UNI_APP_BACKEND_UNAVAILABLE` |
-| Generic backend HTTP 5xx | the relevant backend/service unavailable code |
-| Authenticated HTTP 401 | session invalid; Basic-auth Cineca/proxy uses password invalid |
-| HTTP 403 without an explicit auth error | `UNI_REQUEST_FORBIDDEN` |
+| Generic backend HTTP `5xx` | Relevant backend/service unavailable code |
+| HTTP `403` without explicit auth error | `UNI_REQUEST_FORBIDDEN` |
 
-Known error names and numeric codes are checked even when HTTP status is 200.
-The mapper inspects response envelopes, not arbitrary academic rows or free-form
-remote display messages. The exception message remains the stable SDK code;
-remote text containing private details is not used as user-facing exception text.
-
-Session validation returns reauthentication-required only for explicit session or
-password invalidity. Outages, forbidden requests and ambiguous session replies
-remain errors instead of invalidating the session. Cancellation and service/auth
-failures propagate through optional academic enrichment. A successful login may
-still proceed when optional photo/device metadata is unavailable; cancellation
-and explicit authentication failures remain intact there as well. Consumers
-should add localized handling for the new stable codes.
+Known error names and numeric codes are inspected on response envelopes even
+when HTTP status is `200`. Exception messages remain stable SDK error codes so
+remote text never leaks directly to user-facing strings.
 
 ## Verification and remaining limits
 
-The Android host test suite covers the challenge/envelope flow,
-native provider binding, malformed/required attestation, multi-career selection,
-all thirteen proxy routes, direct offers, response unwrapping, booking states,
-safe cancellation, taxes parsing, HTTP-200 errors, outages and cancellation.
+The Android host test suite covers:
+- Registration challenge/envelope flow, attestation binding and multi-career selection
+- Session Protocol v2 headers, Bearer token stripping, reactive `401 TOKEN_EXPIRED`
+  and proactive TTL renewal via `/sessione/rinnovaSessione`
+- HTTP `426 APP_UPDATE_REQUIRED`, `429 TOO_MANY_ATTEMPTS`, HTTP-200 errors and outages
+- Career, study plan, syllabus, exam booking/cancellation, taxes and native surveys
+- Content (news/contacts), attendance, professor routes, connected devices and badge QR
+- Native transport v1 (`riepilogo`, `prenota`, `cancella`) and ticket-image error contract
 
-An authenticated end-to-end check is still needed against a real account before
-publishing a release, especially to confirm real proxy response variants for
-every academic function. iOS native tests require macOS/Xcode. No native
-attestation provider, installed UniApp update, release publication or changes to
-the reminders/chat features are included in this change.
+An authenticated end-to-end check against a real account is still recommended
+before publishing a production release. iOS native tests require macOS/Xcode.
