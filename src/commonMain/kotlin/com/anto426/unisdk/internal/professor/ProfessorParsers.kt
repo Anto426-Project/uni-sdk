@@ -1,9 +1,7 @@
 package com.anto426.unisdk.internal.professor
 
-import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.model.*
 import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
 import com.anto426.unisdk.errors.*
 import com.anto426.unisdk.platform.*
 import com.anto426.unisdk.internal.engine.*
@@ -783,6 +781,7 @@ internal fun UniBackendEngine.extractProfessorExamRoundsItemsV2(payload: JsonEle
                     ) ?: 0
                 val totalReports =
                     item.firstInt(
+                        "reportsNumber",
                         "totalReports",
                         "verbali",
                         "NR_VERBALI",
@@ -795,6 +794,7 @@ internal fun UniBackendEngine.extractProfessorExamRoundsItemsV2(payload: JsonEle
                     ) ?: 0
                 val commission =
                     item.firstDelimitedString(
+                        "committee",
                         "commissione",
                         "commissioneDes",
                         "commissionDes",
@@ -1127,10 +1127,10 @@ private fun UniBackendEngine.resolveProfessorExamRoundTypeLabel(raw: String?): S
 internal fun UniBackendEngine.normalizeExamRoundTypeCode(raw: String?): String? {
     val normalized = raw?.trim()?.uppercase()?.takeIf { it.isNotBlank() } ?: return null
     return when (normalized) {
-        "S", "SCRITTO" -> "S"
-        "O", "ORALE" -> "O"
-        "SO", "OS", "SCRITTO E ORALE", "ORALE E SCRITTO" -> "SO"
-        "PP", "PROVA PARZIALE", "PARZIALE" -> "PP"
+        "S", "SCRITTO", "WRITTEN" -> "S"
+        "O", "ORALE", "ORAL" -> "O"
+        "SO", "OS", "SCRITTO E ORALE", "ORALE E SCRITTO", "WRITTENANDORAL", "WRITTEN_AND_ORAL", "WRITTEN AND ORAL" -> "SO"
+        "PP", "PROVA PARZIALE", "PARZIALE", "PARTIAL" -> "PP"
         else -> normalized
     }
 }
