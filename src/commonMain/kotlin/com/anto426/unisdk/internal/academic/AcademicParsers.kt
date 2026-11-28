@@ -1,9 +1,7 @@
 package com.anto426.unisdk.internal.academic
 
-import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.model.*
 import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
 import com.anto426.unisdk.errors.*
 import com.anto426.unisdk.platform.*
 import com.anto426.unisdk.internal.engine.*
@@ -26,84 +24,6 @@ import kotlinx.serialization.json.put
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal suspend fun UniBackendEngine.loadBookedExamRoundFromInfo(
-    user: BackendUser,
-    params: BookedExamRoundParams,
-): ExamRound? {
-    val infoPayload =
-        getAcademicJson(
-            endpointTemplate = ApiConfig.bookedExamDetailsEndpoint,
-            user = user,
-            pathParams =
-                mapOf(
-                    "cdsId" to params.cdsId,
-                    "adId" to params.adId,
-                    "appId" to params.appId,
-                ),
-        )
-    val infoObjects = extractObjectsDeep(infoPayload)
-    if (infoObjects.isEmpty()) {
-        return null
-    }
-
-    val roundFromInfo =
-        infoObjects
-            .mapNotNull { infoItem ->
-                val merged =
-                    JsonObject(
-                        infoItem.toMutableMap().apply {
-                            put(
-                                "cdsId",
-                                JsonPrimitive(params.cdsId)
-                            )
-                            put(
-                                "adId",
-                                JsonPrimitive(params.adId)
-                            )
-                            put(
-                                "appId",
-                                JsonPrimitive(params.appId)
-                            )
-                            params.adsceId?.let { value ->
-                                put(
-                                    "adsceId",
-                                    JsonPrimitive(value)
-                                )
-                            }
-                            params.position?.let { value ->
-                                put(
-                                    "position",
-                                    JsonPrimitive(value)
-                                )
-                            }
-                        }
-                    )
-                toExamRound(
-                    item = merged,
-                    forcedOpen = false,
-                    booked = true,
-                    fallbackCdsId = user.cdsId,
-                )
-            }
-            .firstOrNull()
-    if (roundFromInfo != null) {
-        return roundFromInfo
-    }
-
-    val fallbackItem = buildJsonObject {
-        put("cdsId", params.cdsId)
-        put("adId", params.adId)
-        put("appId", params.appId)
-        params.adsceId?.let { put("adsceId", it) }
-    }
-    return toExamRound(
-        item = fallbackItem,
-        forcedOpen = false,
-        booked = true,
-        fallbackCdsId = user.cdsId,
-    )
-}
-
 internal suspend fun UniBackendEngine.extractCfuTarget(user: BackendUser): Int? {
     val cdsId = user.cdsId ?: return null
     val cfuJson =
@@ -117,6 +37,7 @@ internal suspend fun UniBackendEngine.extractCfuTarget(user: BackendUser): Int? 
         items
             .mapNotNull { item ->
                 item.firstInt(
+                    "maxCfu",
                     "cfuTotali",
                     "totCfu",
                     "creditiTotali",
@@ -145,7 +66,6 @@ internal suspend fun UniBackendEngine.extractCfuTarget(user: BackendUser): Int? 
             .mapNotNull { item ->
                 item.firstInt(
                     "valoreMax",
-                    "maxCfu",
                     "crediti",
                     "cfu",
                 )
@@ -163,7 +83,6 @@ private suspend fun UniBackendEngine.loadCompleteStudyPlanActivities(
             endpointTemplate = ApiConfig.studyPlanMetadataEndpoint,
             user = user,
             pathParams = mapOf("stuId" to stuId),
-            queryParams = mapOf("order" to "-pianoId"),
         )
     val selectedPlan = selectPreferredStudyPlan(extractObjects(plansJson)) ?: return null
     val pianoId = selectedPlan.firstString("id", "pianoId") ?: return null
@@ -195,12 +114,13 @@ internal suspend fun UniBackendEngine.extractCfuTargetFromStudyPlan(user: Backen
 }
 
 internal fun UniBackendEngine.extractBookedExamRoundParams(
-    payload: JsonElement?
+    payload: JsonElement?,
+    fallbackCdsId: String? = null,
 ): List<BookedExamRoundParams> {
     val paramsByKey = linkedMapOf<String, BookedExamRoundParams>()
 
     fun addCandidate(item: JsonObject) {
-        val params = toBookedExamRoundParams(item) ?: return
+        val params = toBookedExamRoundParams(item, fallbackCdsId = fallbackCdsId) ?: return
         val key = "${params.cdsId}|${params.adId}|${params.appId}"
         if (!paramsByKey.containsKey(key)) {
             paramsByKey[key] = params
@@ -233,8 +153,11 @@ internal fun UniBackendEngine.extractBookedExamRoundParams(
     return paramsByKey.values.toList()
 }
 
-internal fun UniBackendEngine.toBookedExamRoundParams(item: JsonObject): BookedExamRoundParams? {
-    val cdsId = item.firstString("cdsId", "CDS_ID", "cds_id", "idCds", "ID_CDS")
+internal fun UniBackendEngine.toBookedExamRoundParams(
+    item: JsonObject,
+    fallbackCdsId: String? = null,
+): BookedExamRoundParams? {
+    val cdsId = item.firstString("cdsId", "CDS_ID", "cds_id", "idCds", "ID_CDS") ?: fallbackCdsId
     val adId =
         item.firstString("adId", "AD_ID", "ad_id", "idAd", "ID_AD")
             ?: item.objectOrNull("chiaveADContestualizzata")
@@ -289,7 +212,10 @@ internal fun UniBackendEngine.toCareerExam(item: JsonObject): CareerExam? {
             ?: return null
     val cfu = extractActivityCfu(item)?.takeIf { it > 0 }
     val rating = esito?.firstInt("voto", "rating", "VOTO") ?: item.firstInt("rating", "voto", "VOTO")
-    val lode = esito?.firstInt("lodeFlg", "lode", "LODE_FLG", "LODE") ?: item.firstInt("lodeFlg", "lode", "LODE_FLG", "LODE")
+    val hasLode = (item.firstBoolean("lode", "lodeFlg") == true) ||
+        (esito?.firstBoolean("lode", "lodeFlg") == true) ||
+        (esito?.firstInt("lodeFlg", "lode", "LODE_FLG", "LODE") == 1) ||
+        (item.firstInt("lodeFlg", "lode", "LODE_FLG", "LODE") == 1)
     val rawJudgement =
         esito?.firstString(
             "tipoGiudDes",
@@ -303,6 +229,7 @@ internal fun UniBackendEngine.toCareerExam(item: JsonObject): CareerExam? {
             "judgement",
         )
             ?: item.firstString(
+                "judgement",
                 "tipoGiudDes",
                 "tipoGiudCod",
                 "tipoGiudizio",
@@ -311,24 +238,23 @@ internal fun UniBackendEngine.toCareerExam(item: JsonObject): CareerExam? {
                 "TIPO_GIUD_COD",
                 "esitoDes",
                 "ESITO_DES",
-                "judgement",
             )
 
     val date =
         normalizeDate(
-            esito?.firstString("dataEsa", "DATA_ESA")
-                ?: item.firstString("formattedDate", "dataEsa", "date", "DATA_ESA"),
+            item.firstString("examDate", "formattedDate", "dataEsa", "date", "DATA_ESA")
+                ?: esito?.firstString("dataEsa", "DATA_ESA"),
         )
             ?: "-"
 
     val isPassed = isPassedActivity(item)
     val modVal =
-        item.firstString("modValCod", "MOD_VAL_COD")
+        item.firstString("evaluation", "modValCod", "MOD_VAL_COD")
             ?: esito?.firstString("modValCod", "MOD_VAL_COD")
 
     val grade =
         when {
-            rating != null && rating in 18..30 && lode == 1 -> "${rating}L"
+            rating != null && rating in 18..30 && hasLode -> "${rating}L"
             rating != null && rating in 18..30 -> rating.toString()
             isPositiveJudgement(rawJudgement) -> normalizeJudgementLabel(rawJudgement)
             isPassed || (date != "-" && (rawJudgement != null || modVal == "I")) -> "Idoneo"
@@ -380,6 +306,8 @@ internal fun UniBackendEngine.selectCareerAveragesObject(payload: JsonElement?):
 private fun UniBackendEngine.scoreCareerAveragesObject(item: JsonObject): Int {
     var score = 0
     if (item.firstString(
+            "weightedAverage",
+            "arithmeticAverage",
             "mediaPonderata",
             "media_ponderata",
             "mediaPond",
@@ -515,6 +443,8 @@ internal fun UniBackendEngine.resolveCareerAverage(
 ): String? {
     val raw =
         averageObject?.firstString(
+            "weightedAverage",
+            "arithmeticAverage",
             "mediaPonderata",
             "media_ponderata",
             "mediaPond",
@@ -660,6 +590,7 @@ internal fun UniBackendEngine.toExamRound(
                 "TIPO_ESAME",
                 "tipoAppello",
                 "tipoAppelloDes",
+                "bookingType",
                 "examType",
                 "examTypeDes",
                 "typeDescription",
@@ -688,6 +619,7 @@ internal fun UniBackendEngine.toExamRound(
             )
     val totalRegistrations =
         item.firstInt(
+            "registrations",
             "totalRegistrations",
             "registrazioni",
             "numRegistrazioni",
@@ -712,9 +644,11 @@ internal fun UniBackendEngine.toExamRound(
         )
             ?.trim()
             ?.takeIf { it.isNotBlank() }
+    val courseStatus = item.firstString("courseStatus")?.trim()?.lowercase()
     val normalizedStatus = statusValue?.trim()?.lowercase()
     val statusSuggestsClosed =
-        normalizedStatus?.contains("chius") == true ||
+        courseStatus == "planned" ||
+            normalizedStatus?.contains("chius") == true ||
             normalizedStatus?.contains("scad") == true ||
             normalizedStatus?.contains("futur") == true ||
             normalizedStatus?.contains("aprir") == true ||

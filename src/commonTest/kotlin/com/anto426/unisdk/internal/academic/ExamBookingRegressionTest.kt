@@ -1,9 +1,7 @@
 package com.anto426.unisdk.internal.academic
 
-import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.model.*
 import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
 import com.anto426.unisdk.errors.*
 import com.anto426.unisdk.platform.*
 import com.anto426.unisdk.internal.engine.*
@@ -100,7 +98,13 @@ class ExamBookingRegressionTest {
             assertEquals(HttpMethod.Post, request.method)
             val payload = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
             assertEquals("42", payload["ad_id"]?.jsonPrimitive?.content)
+            assertFalse(payload["ad_id"]?.jsonPrimitive?.isString ?: true)
+            assertEquals("1", payload["app_id"]?.jsonPrimitive?.content)
+            assertFalse(payload["app_id"]?.jsonPrimitive?.isString ?: true)
             assertEquals("999", payload["adsce_id"]?.jsonPrimitive?.content)
+            assertFalse(payload["adsce_id"]?.jsonPrimitive?.isString ?: true)
+            assertEquals("10", payload["cds_id"]?.jsonPrimitive?.content)
+            assertFalse(payload["cds_id"]?.jsonPrimitive?.isString ?: true)
             respond("""{"success":false,"message":"appello ancora non prenotabile"}""",
                 HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
         })

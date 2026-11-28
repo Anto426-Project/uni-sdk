@@ -58,7 +58,7 @@ fun resolveExamRoundBookingState(
     if (start != null || end != null) {
         val started = start == null || today >= start
         val notEnded = end == null || today <= end
-        return if (started && notEnded) {
+        return if (started && notEnded && fallbackOpen) {
             ExamRoundBookingState.BOOKABLE
         } else {
             ExamRoundBookingState.CLOSED

@@ -14,4 +14,6 @@ data class StudyPlanCourse(
     val adsceId: String? = null,
     val category: String? = null,
     val completionDate: String? = null,
+    val adId: String? = null,
+    val code: String? = null,
 )

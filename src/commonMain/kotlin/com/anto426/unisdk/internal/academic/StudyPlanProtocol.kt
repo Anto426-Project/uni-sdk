@@ -1,9 +1,7 @@
 package com.anto426.unisdk.internal.academic
 
-import com.anto426.unisdk.backend.*
 import com.anto426.unisdk.model.*
 import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
 import com.anto426.unisdk.errors.*
 import com.anto426.unisdk.platform.*
 import com.anto426.unisdk.internal.engine.*
@@ -70,7 +68,6 @@ internal suspend fun UniBackendEngine.loadStudyPlanSummaryPayload(
                 endpointTemplate = ApiConfig.studyPlanMetadataEndpoint,
                 user = user,
                 pathParams = mapOf("stuId" to stuId),
-                queryParams = mapOf("order" to "-pianoId"),
             )
         } catch (cancellation: kotlinx.coroutines.CancellationException) {
             throw cancellation
@@ -310,14 +307,11 @@ internal fun UniBackendEngine.extractStudyPlanCourses(
             val voto =
                 item.firstInt("rating", "voto", "VOTO")
                     ?: esito?.firstInt("voto", "rating", "VOTO")
-            val lode =
-                item.firstInt("lode", "lodeFlg", "LODE", "LODE_FLG")
-                    ?: esito?.firstInt(
-                        "lodeFlg",
-                        "lode",
-                        "LODE_FLG",
-                        "LODE",
-                    )
+            val hasLode =
+                (item.firstBoolean("lode", "lodeFlg") == true) ||
+                    (esito?.firstBoolean("lode", "lodeFlg") == true) ||
+                    (item.firstInt("lode", "lodeFlg", "LODE", "LODE_FLG") == 1) ||
+                    (esito?.firstInt("lodeFlg", "lode", "LODE_FLG", "LODE") == 1)
             val giudizioRaw =
                 item.firstString(
                     "judgement",
@@ -392,7 +386,7 @@ internal fun UniBackendEngine.extractStudyPlanCourses(
             val passedWithState = isPassedActivity(item)
             val subtitle =
                 when {
-                    passedWithRating && lode == 1 ->
+                    passedWithRating && hasLode ->
                         "Superato $voto/30 e lode"
 
                     passedWithRating -> "Superato $voto/30"
@@ -448,8 +442,8 @@ internal fun UniBackendEngine.extractStudyPlanCourses(
                         )
             val date =
                 normalizeDate(
-                    esito?.firstString("dataEsa")
-                        ?: item.firstString("formattedDate", "date"),
+                    item.firstString("examDate", "formattedDate", "date")
+                        ?: esito?.firstString("dataEsa"),
                 )
             val detail =
                 listOfNotNull(
@@ -465,6 +459,15 @@ internal fun UniBackendEngine.extractStudyPlanCourses(
                     .joinToString(" | ")
                     .ifBlank { null }
 
+            val adId =
+                item.firstString("adId", "AD_ID", "ad_id")
+                    ?: item.objectOrNull("chiaveADContestualizzata")
+                        ?.firstString("adId", "AD_ID", "ad_id")
+            val courseCode =
+                item.firstString("code", "adCod", "AD_COD", "ad_cod", "codice")
+                    ?: item.objectOrNull("chiaveADContestualizzata")
+                        ?.firstString("code", "adCod", "AD_COD", "ad_cod", "codice")
+
             StudyPlanCandidateItem(
                 course =
                     StudyPlanCourse(
@@ -475,6 +478,8 @@ internal fun UniBackendEngine.extractStudyPlanCourses(
                         adsceId = syllabusRefId,
                         category = category,
                         completionDate = date,
+                        adId = adId,
+                        code = courseCode,
                     ),
                 subtitle = subtitle,
                 detail = detail,
@@ -513,6 +518,10 @@ private fun mergeStudyPlanCandidateGroup(items: List<StudyPlanCandidateItem>): S
         ?: items.firstNotNullOfOrNull {
             it.course.completionDate?.trim()?.takeIf { date -> date.isNotBlank() && date != "-" }
         }
+    val adId = best.adId?.trim()?.takeIf(String::isNotBlank)
+        ?: items.firstNotNullOfOrNull { it.course.adId?.trim()?.takeIf(String::isNotBlank) }
+    val code = best.code?.trim()?.takeIf(String::isNotBlank)
+        ?: items.firstNotNullOfOrNull { it.course.code?.trim()?.takeIf(String::isNotBlank) }
     return StudyPlanCourse(
         title = best.title,
         cfu = cfu,
@@ -521,6 +530,8 @@ private fun mergeStudyPlanCandidateGroup(items: List<StudyPlanCandidateItem>): S
         adsceId = adsceId,
         category = category,
         completionDate = completionDate,
+        adId = adId,
+        code = code,
     )
 }
 
