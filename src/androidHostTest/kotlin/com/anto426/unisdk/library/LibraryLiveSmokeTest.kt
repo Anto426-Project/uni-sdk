@@ -1,6 +1,8 @@
 package com.anto426.unisdk.library
 
 import kotlinx.coroutines.runBlocking
+import com.anto426.unisdk.UniClient
+import com.anto426.unisdk.UniClientConfig
 import com.anto426.unisdk.errors.uniSdkErrorCode
 import com.anto426.unisdk.internal.library.createLibraryHttpClient
 import com.anto426.unisdk.session.UniCredentials
@@ -14,17 +16,21 @@ class LibraryLiveSmokeTest {
     @Test fun anonymousCasPreparationNeverSubmitsCredentials() = runBlocking {
         if (System.getenv("UNISDK_LIBRARY_LIVE_SMOKE") != "1") return@runBlocking
         class Prepared : kotlinx.coroutines.CancellationException("CAS preparation completed without submitting credentials")
-        val service = RemoteLibraryService {
-            createLibraryHttpClient().also { client ->
-                client.plugin(HttpSend).intercept { request ->
-                    if (request.method == HttpMethod.Post && request.url.build().encodedPath == "/cas/login") throw Prepared()
-                    execute(request)
-                }
-            }
-        }
+        val client = UniClient(
+            UniClientConfig(
+                libraryHttpClientFactory = {
+                    createLibraryHttpClient().also { httpClient ->
+                        httpClient.plugin(HttpSend).intercept { request ->
+                            if (request.method == HttpMethod.Post && request.url.build().encodedPath == "/cas/login") throw Prepared()
+                            execute(request)
+                        }
+                    }
+                },
+            ),
+        )
         try {
             try {
-                service.openSession(UniCredentials("not-submitted", "not-submitted"))
+                client.library.openSession(UniCredentials("not-submitted", "not-submitted"))
                 fail("CAS credential submission interceptor was not reached")
             } catch (_: Prepared) {
                 println("Anonymous CAS preflight: login form and fresh ticket prepared; credentials were not submitted")
@@ -33,21 +39,21 @@ class LibraryLiveSmokeTest {
                     .filter { it.className.startsWith("com.anto426.unisdk") }.take(8).joinToString { "${it.className}:${it.lineNumber}" }
                 throw AssertionError("CAS preflight failed: ${error.uniSdkErrorCode()} at $frames")
             }
-        } finally { service.close() }
+        } finally { client.close() }
     }
     @Test fun anonymousCatalogueAndBookActions() = runBlocking {
         if (System.getenv("UNISDK_LIBRARY_LIVE_SMOKE") != "1") return@runBlocking
-        val service = RemoteLibraryService()
+        val client = UniClient()
         try {
-            val session = service.openGuestSession()
-            val page = service.searchBooks(session, "informatica")
+            val session = client.library.openGuestSession()
+            val page = client.library.searchBooks(session, "informatica")
             assertTrue(page.total > 0)
             assertTrue(page.books.isNotEmpty())
-            val book = service.loadBook(session, "MOL00065117")
+            val book = client.library.loadBook(session, "MOL00065117")
             assertTrue(book.title.contains("Informatica"))
             assertTrue(book.actions.any { it.libraryCode in listOf("MOLBA", "MOLBU", "MOLBT") })
             println("Anonymous library smoke: ${page.total} results, ${page.books.size} on page, ${book.actions.size} book actions")
-            service.closeSession(session)
-        } finally { service.close() }
+            client.library.closeSession(session)
+        } finally { client.close() }
     }
 }

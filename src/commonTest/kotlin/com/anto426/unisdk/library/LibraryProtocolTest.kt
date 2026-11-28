@@ -2,6 +2,8 @@ package com.anto426.unisdk.library
 
 import com.anto426.unisdk.errors.*
 import com.anto426.unisdk.internal.library.*
+import com.anto426.unisdk.model.*
+import com.anto426.unisdk.session.LibrarySession
 import kotlinx.serialization.json.*
 import kotlin.test.*
 

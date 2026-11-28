@@ -1,6 +1,9 @@
 package com.anto426.unisdk.library
 
 import com.anto426.unisdk.errors.*
+import com.anto426.unisdk.internal.library.SebinaLibraryClient
+import com.anto426.unisdk.model.*
+import com.anto426.unisdk.session.LibrarySession
 import com.anto426.unisdk.session.UniCredentials
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.*
@@ -52,7 +55,7 @@ class LibraryHttpTest {
 
     @Test fun guestCanSearchButCannotCreateBookingsOrReuseAClosedSession() = runTest {
         var writes = 0
-        val service = RemoteLibraryService {
+        val service = SebinaLibraryClient {
             client(MockEngine { request ->
                 val body = (request.body as? TextContent)?.text.orEmpty()
                 when {
@@ -82,7 +85,7 @@ class LibraryHttpTest {
         val bookingList = """<section class="section-pre"><li class="aggiungi"><a onclick="Dashboard.open('pre',{page:'new'})">Nuova</a></li>
             <div class="prenotazioni"><table><tr><th>Risorsa</th></tr><tr><td>Sala Pesche</td>
             <td><a onclick="Dashboard.prenotazioni.cancella('reservation-1')">Annulla</a></td></tr></table></div></section>"""
-        val service = RemoteLibraryService {
+        val service = SebinaLibraryClient {
             client(MockEngine { request ->
                 val body = (request.body as? TextContent)?.text.orEmpty()
                 val path = request.url.encodedPath
@@ -178,7 +181,7 @@ class LibraryHttpTest {
         )
         for ((location, expected) in cases) {
             var requests = 0
-            val service = RemoteLibraryService {
+            val service = SebinaLibraryClient {
                 client(MockEngine { request ->
                     requests++
                     if (requests == 1) {
@@ -197,7 +200,7 @@ class LibraryHttpTest {
     }
 
     @Test fun loginNeverAcceptsA200OrCookieWithoutAnAuthenticatedPage() = runTest {
-        val service = RemoteLibraryService {
+        val service = SebinaLibraryClient {
             client(MockEngine { request ->
                 val body = (request.body as? TextContent)?.text.orEmpty()
                 when {
@@ -216,7 +219,7 @@ class LibraryHttpTest {
 
     @Test fun casRedirectOutsideTheLibraryOriginIsRejectedBeforeFollowingIt() = runTest {
         val requested = mutableListOf<String>()
-        val service = RemoteLibraryService {
+        val service = SebinaLibraryClient {
             client(MockEngine { request ->
                 requested += request.url.host
                 respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://other.example/collect"))
@@ -230,7 +233,7 @@ class LibraryHttpTest {
     @Test fun httpsDowngradesAndDifferentPortsAreRejectedBeforeFollowingRedirects() = runTest {
         listOf("http://opac.regione.molise.it/SebinaOpac/.do", "https://opac.regione.molise.it:8443/SebinaOpac/.do").forEach { location ->
             var requests = 0
-            val service = RemoteLibraryService {
+            val service = SebinaLibraryClient {
                 client(MockEngine {
                     requests++
                     respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location))
@@ -245,7 +248,7 @@ class LibraryHttpTest {
     @Test fun casNeverReplaysAPasswordPostOnA307Redirect() = runTest {
         var passwordPosts = 0
         var unexpectedRequests = 0
-        val service = RemoteLibraryService {
+        val service = SebinaLibraryClient {
             client(MockEngine { request ->
                 val body = (request.body as? TextContent)?.text.orEmpty()
                 when {
@@ -269,20 +272,20 @@ class LibraryHttpTest {
     }
 
     @Test fun oversizedResponsesAreRejectedBeforeBeingDecodedAsPortalData() = runTest {
-        val service = RemoteLibraryService { client(MockEngine { respond("x".repeat(2 * 1024 * 1024 + 1)) }) }
+        val service = SebinaLibraryClient { client(MockEngine { respond("x".repeat(2 * 1024 * 1024 + 1)) }) }
         assertEquals(UniSdkErrorCode.LIBRARY_RESPONSE_INVALID, assertFailsWith<UniSdkException> { service.openGuestSession() }.errorCode)
         service.close()
     }
 
     @Test fun cancellationIsPreservedAndTheSessionIsNotReplacedWithSuccess() = runTest {
-        val service = RemoteLibraryService { client(MockEngine { throw CancellationException("cancelled") }) }
+        val service = SebinaLibraryClient { client(MockEngine { throw CancellationException("cancelled") }) }
         assertFailsWith<CancellationException> { service.openGuestSession() }
         service.close()
     }
 
     @Test fun bookByIdLoadsAllLibrariesUsingTheProgressiveIndexOfferedByTheServer() = runTest {
         val methods = mutableListOf<String>()
-        val service = RemoteLibraryService {
+        val service = SebinaLibraryClient {
             client(MockEngine { request ->
                 val body = (request.body as? TextContent)?.text.orEmpty()
                 val path = request.url.encodedPath
@@ -419,9 +422,9 @@ class LibraryHttpTest {
     }
 
     /** Synthetic authenticated fixtures derived from the public client; no real account data. */
-    private fun authenticatedService(extra: (io.ktor.client.request.HttpRequestData, String) -> JsonElement): RemoteLibraryService {
+    private fun authenticatedService(extra: (io.ktor.client.request.HttpRequestData, String) -> JsonElement): SebinaLibraryClient {
         var logged = false
-        return RemoteLibraryService {
+        return SebinaLibraryClient {
             client(MockEngine { request ->
                 val body = (request.body as? TextContent)?.text.orEmpty()
                 val path = request.url.encodedPath

@@ -1,4 +1,6 @@
-package com.anto426.unisdk.library
+package com.anto426.unisdk.model
+
+import com.anto426.unisdk.session.LibrarySession
 
 data class LibraryBookSummary(val id: String, val title: String, val description: String)
 data class LibrarySearchPage(val books: List<LibraryBookSummary>, val page: Int, val total: Int)
@@ -79,4 +81,3 @@ class LibraryCalendar internal constructor(
 
 /** Stable server result code; display text belongs to the app. A rejected slot must be reloaded. */
 data class LibraryBookingResult(val confirmed: Boolean, val serverCode: Int)
-

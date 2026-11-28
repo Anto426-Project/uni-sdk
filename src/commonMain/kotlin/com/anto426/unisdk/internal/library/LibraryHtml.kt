@@ -1,7 +1,8 @@
 package com.anto426.unisdk.internal.library
 
 import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.library.*
+import com.anto426.unisdk.model.*
+import com.anto426.unisdk.session.LibrarySession
 import kotlinx.serialization.json.*
 
 /** Small commonMain HTML reader for forms, tables and server-generated handlers. No script execution. */
