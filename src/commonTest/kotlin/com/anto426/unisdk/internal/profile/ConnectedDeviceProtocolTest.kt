@@ -1,22 +1,11 @@
 package com.anto426.unisdk.internal.profile
 
-import com.anto426.unisdk.backend.*
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.transport.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.engine.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.network.*
-import com.anto426.unisdk.internal.session.*
-import com.anto426.unisdk.internal.academic.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.survey.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-import com.anto426.unisdk.internal.update.*
-
+import com.anto426.unisdk.UniClient
+import com.anto426.unisdk.UniClientConfig
+import com.anto426.unisdk.internal.engine.ApiConfig
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import com.anto426.unisdk.internal.session.BackendUser
+import com.anto426.unisdk.internal.session.UniSessionTicketCodec
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -32,6 +21,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ConnectedDeviceProtocolTest {
@@ -47,7 +37,8 @@ class ConnectedDeviceProtocolTest {
     )
 
     @Test
-    fun recognizesBooleanAndLocalizedCurrentSessionMarkers() {
+    fun recognizesV1LocalAndLegacyCurrentSessionMarkers() {
+        assertTrue(json("""{"local":true}""").isExplicitCurrentDevice())
         assertTrue(json("""{"isCurrent":true}""").isExplicitCurrentDevice())
         assertTrue(json("""{"corrente":1}""").isExplicitCurrentDevice())
         assertTrue(json("""{"stato":"attuale"}""").isExplicitCurrentDevice())
@@ -55,22 +46,23 @@ class ConnectedDeviceProtocolTest {
 
     @Test
     fun doesNotTreatOrdinaryActiveSessionAsCurrent() {
-        assertFalse(json("""{"isCurrent":false,"stato":"active"}""").isExplicitCurrentDevice())
-        assertEquals(false, json("""{"locale":false}""").explicitCurrentDeviceVerdict())
+        assertFalse(json("""{"local":false,"stato":"active"}""").isExplicitCurrentDevice())
+        assertEquals(false, json("""{"local":false}""").explicitCurrentDeviceVerdict())
     }
 
     @Test
-    fun fetchConnectedDevicesExtractsDeviceIdAndRespectsLocaleFlag() = runTest {
-        val currentId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-        val remoteId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    fun fetchConnectedDevicesUsesV1DispositiviEndpointWithBearerAuth() = runTest {
+        val currentId = "dev-current-1"
+        val remoteId = "dev-remote-2"
         val client = HttpClient(MockEngine { request ->
-            assertEquals("/3_0/api/sincronizza.php", request.url.encodedPath)
+            assertEquals("/api/v1/sessione/dispositivi", request.url.encodedPath)
+            assertEquals("Bearer local-session-token", request.headers[HttpHeaders.Authorization])
+            assertEquals("2", request.headers[ApiConfig.sessionProtocolHeader])
             respond(
                 """{
-                    "timestamp": 123,
                     "data": [
-                        {"device_id": "$currentId", "model": "Pixel 9", "platform": "android", "os_version": "15", "locale": true, "ultimo_accesso": "2026-11-21 15:00:00"},
-                        {"device_id": "$remoteId", "model": "Pixel 9", "platform": "android", "os_version": "15", "locale": false, "ultimo_accesso": "2026-11-20 10:00:00"}
+                        {"id": "$currentId", "model": "Pixel 9", "platform": "android", "osVersion": "15", "appVersion": "4.0.0", "local": true, "lastLogin": "2026-11-28 11:00:00"},
+                        {"id": "$remoteId", "model": "Galaxy S24", "platform": "android", "osVersion": "14", "appVersion": "4.0.0", "local": false, "lastLogin": "2026-11-20 10:00:00"}
                     ]
                 }""",
                 headers = headers,
@@ -89,26 +81,26 @@ class ConnectedDeviceProtocolTest {
     }
 
     @Test
-    fun disconnectAllOtherDevicesRevokesOnlyNonCurrentDeviceIdsWithTokenAndPassword() = runTest {
-        val currentId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-        val remoteId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    fun disconnectAllOtherDevicesRevokesOnlyNonCurrentDeviceIdsWithBearerAndNoPassword() = runTest {
+        val currentId = 101L
+        val remoteId = 202L
         val disconnectBodies = mutableListOf<JsonObject>()
         val client = HttpClient(MockEngine { request ->
+            assertEquals("Bearer local-session-token", request.headers[HttpHeaders.Authorization])
             when (request.url.encodedPath) {
-                "/3_0/api/sincronizza.php" -> respond(
+                "/api/v1/sessione/dispositivi" -> respond(
                     """{
-                        "timestamp": 123,
                         "data": [
-                            {"device_id": "$currentId", "model": "Pixel 9", "locale": true},
-                            {"device_id": "$remoteId", "model": "Galaxy S24", "locale": false}
+                            {"id": $currentId, "model": "Pixel 9", "local": true},
+                            {"id": $remoteId, "model": "Galaxy S24", "local": false}
                         ]
                     }""",
                     headers = headers,
                 )
-                "/3_0/api/disconnetti.php" -> {
+                "/api/v1/sessione/disconnetti" -> {
                     val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
                     disconnectBodies += body
-                    respond("""{"esito":"ok"}""", HttpStatusCode.OK, headers)
+                    respond("""{"data":{"msg":"Disconnesso"}}""", HttpStatusCode.OK, headers)
                 }
                 else -> error("Unexpected path: ${request.url.encodedPath}")
             }
@@ -117,28 +109,37 @@ class ConnectedDeviceProtocolTest {
             UniBackendEngine(client).submitAllOtherDevicesDisconnection(user)
             assertEquals(1, disconnectBodies.size)
             val req = disconnectBodies.single()
-            assertEquals("local-session-token", req["token"]?.jsonPrimitive?.content)
-            assertEquals(remoteId, req["device_id"]?.jsonPrimitive?.content)
-            assertEquals("secret-password", req["pass"]?.jsonPrimitive?.content)
+            val deviceId = req["device_id"]?.jsonPrimitive
+            assertEquals(remoteId.toString(), deviceId?.content)
+            assertFalse(deviceId?.isString ?: true, "device_id must be serialized as JSON integer when numeric")
+            assertNull(req["token"])
+            assertNull(req["pass"])
+            assertNull(req["uuid"])
         } finally {
             client.close()
         }
     }
 
     @Test
-    fun revokeSessionTicketCallsDisconnectEndpointWithSessionToken() = runTest {
+    fun revokeSessionTicketCallsV1DisconnettiWithBearerHeader() = runTest {
         val disconnectBodies = mutableListOf<JsonObject>()
         val client = HttpClient(MockEngine { request ->
-            assertEquals("/3_0/api/disconnetti.php", request.url.encodedPath)
+            assertEquals("/api/v1/sessione/disconnetti", request.url.encodedPath)
+            assertEquals("Bearer local-session-token", request.headers[HttpHeaders.Authorization])
             disconnectBodies += Json.parseToJsonElement((request.body as TextContent).text).jsonObject
-            respond("""{"esito":"ok"}""", HttpStatusCode.OK, headers)
+            respond("""{"data":{"msg":"Disconnesso"}}""", HttpStatusCode.OK, headers)
         })
         try {
             val storedUser = user.copy(username = null, password = null)
             val ticket = UniSessionTicketCodec.encode(storedUser)
-            UniBackendEngine(client).revokeSessionTicket(ticket)
+            val uniClient = UniClient(UniClientConfig(httpClient = client))
+            try {
+                uniClient.auth.revokeSessionTicket(ticket)
+            } finally {
+                uniClient.close()
+            }
             assertEquals(1, disconnectBodies.size)
-            assertEquals("local-session-token", disconnectBodies.single()["token"]?.jsonPrimitive?.content)
+            assertNull(disconnectBodies.single()["token"])
         } finally {
             client.close()
         }
