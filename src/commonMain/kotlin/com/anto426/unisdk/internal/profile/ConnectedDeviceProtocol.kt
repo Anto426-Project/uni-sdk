@@ -120,10 +120,14 @@ internal suspend fun UniBackendEngine.updateDeviceInfoIfNeeded(user: BackendUser
     }
     // Report UniApp's installed version in device metadata while keeping X-App-Version at protocolAppVersion,
     // and scope UUID per applicationId so Release and Debug builds never overwrite each other's session.
-    val appVersion = currentAppVersionName()
+    val rawAppVersion = currentAppVersionName()
         .trim()
         .takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
-        ?: ApiConfig.protocolAppVersion
+    val appVersion = if (rawAppVersion != null) {
+        if (rawAppVersion.startsWith("UniApp", ignoreCase = true)) rawAppVersion else "UniApp $rawAppVersion"
+    } else {
+        ApiConfig.protocolAppVersion
+    }
     val appScope = AppInfoProvider.current.applicationId.trim().takeIf { it.isNotBlank() }
         ?: AppInfoProvider.current.buildType
     val deviceUid = deriveAccountScopedDeviceUuid(

@@ -170,8 +170,8 @@ class ConnectedDeviceProtocolTest {
             UniBackendEngine(client).updateDeviceInfoIfNeeded(user)
 
             assertEquals(2, capturedPayloads.size)
-            assertEquals("2.2.2", capturedPayloads[0]["appVersion"]?.jsonPrimitive?.content)
-            assertEquals("2.2.2-debug", capturedPayloads[1]["appVersion"]?.jsonPrimitive?.content)
+            assertEquals("UniApp 2.2.2", capturedPayloads[0]["appVersion"]?.jsonPrimitive?.content)
+            assertEquals("UniApp 2.2.2-debug", capturedPayloads[1]["appVersion"]?.jsonPrimitive?.content)
             val releaseUuid = capturedPayloads[0]["uuid"]?.jsonPrimitive?.content
             val debugUuid = capturedPayloads[1]["uuid"]?.jsonPrimitive?.content
             assertNotEquals(releaseUuid, debugUuid)
