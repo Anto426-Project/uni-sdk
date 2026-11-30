@@ -1,24 +1,18 @@
 package com.anto426.unisdk.internal.update
 
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.engine.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.network.*
-import com.anto426.unisdk.internal.session.*
-import com.anto426.unisdk.internal.academic.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.profile.*
-import com.anto426.unisdk.internal.survey.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-
+import com.anto426.unisdk.internal.engine.ApiConfig
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import com.anto426.unisdk.internal.network.firstBoolean
+import com.anto426.unisdk.internal.network.firstInt
+import com.anto426.unisdk.internal.network.firstString
+import com.anto426.unisdk.internal.network.firstStringMap
+import com.anto426.unisdk.internal.network.getPublicJson
+import com.anto426.unisdk.internal.network.objectOrNull
+import com.anto426.unisdk.model.AppUpdateInfo
+import com.anto426.unisdk.platform.APP_CHANNEL_STABLE
 import com.anto426.unisdk.platform.AppInfoProvider
 import com.anto426.unisdk.platform.currentAppBuildTrack
 import com.anto426.unisdk.platform.resolvePreferredApkDownloadUrl
-import com.anto426.unisdk.platform.resolvePreferredUpdateChannel
 import kotlinx.serialization.json.JsonObject
 
 internal suspend fun UniBackendEngine.fetchAppUpdateInfo(
@@ -32,47 +26,13 @@ internal suspend fun UniBackendEngine.fetchAppUpdateInfo(
     // Legacy manifests describe Android APK builds only. Never compare those codes with iOS.
     val payload = platformPayload ?: if (platform == "ios") return null else root
 
-    val requestedChannel =
-        resolvePreferredUpdateChannel(
-            preferredChannel = preferredUpdateChannel,
-            currentVersion = currentVersion,
-        )
-    val policyChannel = requestedChannel
+    val channel = APP_CHANNEL_STABLE
     val track = normalizeUpdateTrack(currentAppBuildTrack())
-    val policyPayload =
-        resolveScopedUpdatePayload(payload, channel = policyChannel, track = track)
-    val updatePayload =
-        if (requestedChannel == policyChannel) {
-            policyPayload
-        } else {
-            resolveScopedUpdatePayload(
-                payload,
-                channel = requestedChannel,
-                track = track,
-            )
-        }
+    val scopedPayload =
+        resolveScopedUpdatePayload(payload, channel = channel, track = track)
 
-    val policyLatestVersion =
-        policyPayload
-            .firstString(
-                "latestVersion",
-                "latest_version",
-                "version",
-                "latest",
-            )
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-    val policyLatestVersionCode =
-        policyPayload.firstInt(
-            "latestVersionCode",
-            "latest_version_code",
-            "versionCode",
-            "version_code",
-            "buildNumber",
-            "build_number",
-        )
     val latestVersion =
-        updatePayload
+        scopedPayload
             .firstString(
                 "latestVersion",
                 "latest_version",
@@ -81,10 +41,9 @@ internal suspend fun UniBackendEngine.fetchAppUpdateInfo(
             )
             ?.trim()
             ?.takeIf { it.isNotBlank() }
-            ?: policyLatestVersion
             ?: return null
     val latestVersionCode =
-        updatePayload.firstInt(
+        scopedPayload.firstInt(
             "latestVersionCode",
             "latest_version_code",
             "versionCode",
@@ -92,9 +51,8 @@ internal suspend fun UniBackendEngine.fetchAppUpdateInfo(
             "buildNumber",
             "build_number",
         )
-            ?: policyLatestVersionCode
     val minSupportedVersion =
-        policyPayload
+        scopedPayload
             .firstString(
                 "minSupportedVersion",
                 "min_supported_version",
@@ -107,7 +65,7 @@ internal suspend fun UniBackendEngine.fetchAppUpdateInfo(
             ?.trim()
             ?.takeIf { it.isNotBlank() }
     val minSupportedVersionCode =
-        policyPayload.firstInt(
+        scopedPayload.firstInt(
             "minSupportedVersionCode",
             "min_supported_version_code",
             "minReleaseCode",
@@ -126,7 +84,7 @@ internal suspend fun UniBackendEngine.fetchAppUpdateInfo(
             latestVersionCode = latestVersionCode,
         )
     val forceFromManifest =
-        policyPayload.firstBoolean(
+        scopedPayload.firstBoolean(
             "mandatory",
             "forceUpdate",
             "force_update",
@@ -139,7 +97,7 @@ internal suspend fun UniBackendEngine.fetchAppUpdateInfo(
             isInstalledVersionBelowMinimum(currentVersion, minSupportedVersion)
         }
     val fallbackDownloadUrl =
-        updatePayload.firstString(
+        scopedPayload.firstString(
             "downloadUrl",
             "download_url",
             "url",
@@ -149,7 +107,7 @@ internal suspend fun UniBackendEngine.fetchAppUpdateInfo(
             "release_url",
         )
     val downloadUrlsByAbi =
-        updatePayload.firstStringMap(
+        scopedPayload.firstStringMap(
             "downloadUrlsByAbi",
             "download_urls_by_abi",
             "downloadsByAbi",
@@ -166,7 +124,7 @@ internal suspend fun UniBackendEngine.fetchAppUpdateInfo(
     return AppUpdateInfo(
         currentVersion = currentVersion,
         currentVersionCode = currentVersionCode,
-        channel = requestedChannel,
+        channel = channel,
         track = track,
         latestVersion = latestVersion,
         latestVersionCode = latestVersionCode,
@@ -177,14 +135,14 @@ internal suspend fun UniBackendEngine.fetchAppUpdateInfo(
             updateFlag && (forcedByMinVersion || forceFromManifest),
         downloadUrl = resolvedDownloadUrl,
         notes =
-            updatePayload.firstString(
+            scopedPayload.firstString(
                 "notes",
                 "changelog",
                 "message",
                 "description",
             ),
         publishedAt =
-            updatePayload.firstString(
+            scopedPayload.firstString(
                 "publishedAt",
                 "published_at",
                 "date",

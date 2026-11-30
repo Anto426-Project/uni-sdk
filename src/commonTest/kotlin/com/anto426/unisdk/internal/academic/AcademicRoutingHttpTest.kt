@@ -83,7 +83,7 @@ class AcademicRoutingHttpTest {
                 assertEquals(case.expectedPath, request.url.encodedPath)
                 assertEquals("Bearer session-fixture", request.headers[HttpHeaders.Authorization])
                 assertEquals("2", request.headers[ApiConfig.sessionProtocolHeader])
-                assertEquals("4.0.0", request.headers[ApiConfig.appVersionHeader])
+                assertEquals("4.1.1", request.headers[ApiConfig.appVersionHeader])
 
                 val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
                 assertNull(body["token"])
@@ -314,6 +314,47 @@ class AcademicRoutingHttpTest {
 
             engine.submitSurveyAnswers(user, "777", request)
             assertEquals(listOf("inizia", "pagine", "conferma"), actionsSeen)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun fetchMoodleCoursesResolvesCoursesAndFallbackSearchUrl() = runTest {
+        val client = HttpClient(MockEngine { request ->
+            assertEquals("/api/v1/esami/corsoMoodle", request.url.encodedPath)
+            assertEquals("Bearer session-fixture", request.headers[HttpHeaders.Authorization])
+            assertEquals("4.1.1", request.headers[ApiConfig.appVersionHeader])
+            val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+            assertEquals("INF01", body["code"]?.jsonPrimitive?.content)
+            assertEquals("2025", body["academicYear"]?.jsonPrimitive?.content)
+            assertEquals("MOD-A", body["unitCode"]?.jsonPrimitive?.content)
+            respond(
+                """{
+                    "data": {
+                        "academicYear": 2025,
+                        "courses": [
+                            {"name": "Algoritmi", "fullName": "Algoritmi e Strutture Dati", "unitCode": "MOD-A", "url": "https://learn.unimol.it/course/view.php?id=42"},
+                            {"name": "Invalid", "fullName": "Invalid", "url": "javascript:alert(1)"}
+                        ]
+                    }
+                }""",
+                headers = headers,
+            )
+        })
+        try {
+            val result = UniBackendEngine(client).fetchMoodleCourses(
+                user = user,
+                courseCode = "INF01",
+                academicYear = 2025,
+                unitCode = "MOD-A",
+            )
+            assertEquals(2025, result.academicYear)
+            assertEquals(1, result.courses.size)
+            assertEquals("Algoritmi", result.courses.single().name)
+            assertEquals("MOD-A", result.courses.single().unitCode)
+            assertEquals("https://learn.unimol.it/course/view.php?id=42", result.courses.single().url)
+            assertEquals("https://learn.unimol.it/course/search.php?search=INF01", result.searchUrl)
         } finally {
             client.close()
         }

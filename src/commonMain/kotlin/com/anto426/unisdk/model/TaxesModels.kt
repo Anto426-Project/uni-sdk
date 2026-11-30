@@ -9,9 +9,6 @@ data class Taxes(
 ) {
     val unpaidInstallments: List<TaxInstallment>
         get() = installments.filterNot { it.paid }
-
-    val hasUnpaidInstallments: Boolean
-        get() = unpaidInstallments.isNotEmpty()
 }
 
 @Serializable

@@ -1,23 +1,18 @@
 package com.anto426.unisdk.internal.academic
 
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.engine.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.network.*
-import com.anto426.unisdk.internal.session.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.profile.*
-import com.anto426.unisdk.internal.survey.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-import com.anto426.unisdk.internal.update.*
-
+import com.anto426.unisdk.internal.engine.ApiConfig
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import com.anto426.unisdk.internal.network.arrayOrNull
+import com.anto426.unisdk.internal.network.extractObjects
+import com.anto426.unisdk.internal.network.extractObjectsDeep
+import com.anto426.unisdk.internal.network.firstString
+import com.anto426.unisdk.internal.network.objectOrNull
+import com.anto426.unisdk.internal.network.optionalRemoteValue
+import com.anto426.unisdk.internal.session.BackendUser
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 private data class CourseProfessorQueryContext(
     val aaOffId: String,
@@ -353,7 +348,7 @@ internal fun UniBackendEngine.extractProfessorNamesFromSyllabusAssets(
             array.forEach { element ->
                 when (element) {
                     is JsonObject -> addFromTeacherObject(element)
-                    is JsonPrimitive -> addRawName(element.contentOrNull())
+                    is JsonPrimitive -> addRawName(element.contentOrNull)
                     else -> Unit
                 }
             }

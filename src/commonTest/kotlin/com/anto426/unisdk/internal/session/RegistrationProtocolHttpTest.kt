@@ -48,7 +48,7 @@ class RegistrationProtocolHttpTest {
             paths += request.url.encodedPath
             assertEquals(HttpMethod.Post, request.method)
             assertEquals("2", request.headers[ApiConfig.sessionProtocolHeader])
-            assertEquals("4.0.0", request.headers[ApiConfig.appVersionHeader])
+            assertEquals("4.1.1", request.headers[ApiConfig.appVersionHeader])
             assertTrue(!request.headers[ApiConfig.appPlatformHeader].isNullOrBlank())
             assertNull(request.headers[HttpHeaders.Authorization])
 

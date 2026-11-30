@@ -10,7 +10,6 @@ object ProjectInfo {
     const val authorUrl = "https://github.com/$authorLogin"
     const val repositoryUrl = "https://github.com/$repository"
     const val issuesUrl = "$repositoryUrl/issues"
-    const val privacyPolicyUrl = "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement"
 
     /** Creates a browser draft; publication is performed by the user on GitHub. */
     fun bugReportUrl(info: AppInfo = AppInfoProvider.current): String {

@@ -3,6 +3,7 @@ package com.anto426.unisdk.api
 import com.anto426.unisdk.model.Career
 import com.anto426.unisdk.model.CourseSyllabus
 import com.anto426.unisdk.model.ExamStatisticRecord
+import com.anto426.unisdk.model.MoodleCourseLookup
 import com.anto426.unisdk.model.StudyPlan
 import com.anto426.unisdk.session.UniCredentials
 import com.anto426.unisdk.session.UniSession
@@ -37,4 +38,12 @@ interface CareerApi {
         session: UniSession,
         credentials: UniCredentials,
     ): List<ExamStatisticRecord>
+
+    suspend fun findMoodleCourses(
+        session: UniSession,
+        credentials: UniCredentials,
+        courseCode: String,
+        academicYear: Int? = null,
+        unitCode: String? = null,
+    ): MoodleCourseLookup
 }

@@ -5,21 +5,20 @@ import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.errors.UniSdkException
 import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.Res
-import com.anto426.unisdk.internal.engine.StringResource
 import com.anto426.unisdk.internal.engine.UniBackendEngine
-import com.anto426.unisdk.internal.engine.getString
+import com.anto426.unisdk.internal.engine.backendString
 import com.anto426.unisdk.internal.network.backendFailure
 import com.anto426.unisdk.internal.network.extractObjects
 import com.anto426.unisdk.internal.network.firstBoolean
 import com.anto426.unisdk.internal.network.firstString
+import com.anto426.unisdk.internal.network.forEachJsonObjectDeep
 import com.anto426.unisdk.internal.network.objectOrNull
 import com.anto426.unisdk.internal.network.optionalRemoteValue
-import com.anto426.unisdk.internal.network.parseJson
 import com.anto426.unisdk.internal.network.postV1Raw
+import com.anto426.unisdk.internal.network.sha256Hex
 import com.anto426.unisdk.internal.profile.todayIsoDate
 import com.anto426.unisdk.internal.session.BackendUser
 import com.anto426.unisdk.internal.session.resolveActiveToken
-import com.anto426.unisdk.internal.update.sha256Hex
 import com.anto426.unisdk.model.AttendanceRecord
 import kotlin.math.PI
 import kotlin.math.asin
@@ -144,7 +143,7 @@ internal suspend fun UniBackendEngine.submitAttendanceRegistration(
 ): String {
     val activeToken = resolveActiveToken(user)
     val code = qrCode.trim().takeIf { it.isNotBlank() }
-        ?: throw UniSdkArgumentException(localized(Res.string.backend_attendance_qr_required))
+        ?: throw UniSdkArgumentException(backendString(Res.string.backend_attendance_qr_required))
 
     val qrGeo = parseQrCoordinates(code)
     val locationValidation = qrGeo?.let {
@@ -165,7 +164,7 @@ internal suspend fun UniBackendEngine.submitAttendanceRegistration(
     )
 
     if (qrGeo != null && locationValidation.shouldBlock) {
-        throw UniSdkArgumentException(localized(Res.string.backend_attendance_location_too_far))
+        throw UniSdkArgumentException(backendString(Res.string.backend_attendance_location_too_far))
     }
 
     // UniMol 4.0.0 `/api/v1/presenze/registraPresenza` sends Bearer header +
@@ -198,7 +197,7 @@ internal suspend fun UniBackendEngine.submitAttendanceRegistration(
     }
 
     return (dataObj ?: root)?.firstString("messaggio", "message")?.takeIf { it.isNotBlank() }
-        ?: localized(Res.string.backend_attendance_register_success)
+        ?: backendString(Res.string.backend_attendance_register_success)
 }
 
 internal suspend fun UniBackendEngine.fetchAttendanceHistory(
@@ -516,26 +515,7 @@ private fun UniBackendEngine.extractAttendanceObjects(payload: JsonElement?): Li
         }
     }
 
-    fun walk(element: JsonElement?) {
-        when (element) {
-            is JsonObject -> {
-                addCandidate(element)
-                element.values.forEach(::walk)
-            }
-
-            is JsonArray -> element.forEach(::walk)
-            is JsonPrimitive -> {
-                val content = element.contentOrNull?.trim() ?: return
-                if (content.startsWith("{") || content.startsWith("[")) {
-                    walk(parseJson(content))
-                }
-            }
-
-            else -> Unit
-        }
-    }
-
-    walk(payload)
+    forEachJsonObjectDeep(payload, ::addCandidate)
     return if (collected.isNotEmpty()) {
         collected
     } else {
@@ -559,8 +539,4 @@ private fun UniBackendEngine.buildTeacherName(teacher: JsonObject?): String? {
 private fun UniBackendEngine.parseDecimalHours(raw: String?): Double? {
     val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
     return value.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0.0 }
-}
-
-private fun localized(resource: StringResource, vararg args: Any): String {
-    return getString(resource, *args)
 }

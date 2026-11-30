@@ -8,7 +8,7 @@ import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.postV1Public
 import com.anto426.unisdk.internal.network.requireBackendSuccess
-import com.anto426.unisdk.internal.update.sha256Hex
+import com.anto426.unisdk.internal.network.sha256Hex
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

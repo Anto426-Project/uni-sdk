@@ -49,6 +49,11 @@ internal class UniBackendEngine(
     internal var tokenTtlOverride: Long? = null
     internal var onTokenRenewed: (suspend (newToken: String, verifiedAtEpochMillis: Long, ttlSeconds: Long) -> Unit)? = null
 
+    // Engine-scoped device info sync debounce state
+    internal val deviceInfoSyncMutex = Mutex()
+    internal var lastDeviceInfoSyncAttemptEpochMillis: Long = 0L
+    internal var lastDeviceInfoSyncToken: String? = null
+
     internal suspend fun registerSession(
         user: BackendUser,
         sessionEngine: UniBackendEngine,

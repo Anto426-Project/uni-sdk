@@ -3,11 +3,9 @@ package com.anto426.unisdk.internal.profile
 import com.anto426.unisdk.errors.UniSdkArgumentException
 import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.Res
-import com.anto426.unisdk.internal.engine.StringResource
 import com.anto426.unisdk.internal.engine.UniBackendEngine
-import com.anto426.unisdk.internal.engine.getString
+import com.anto426.unisdk.internal.engine.backendString
 import com.anto426.unisdk.internal.logging.AppLog
-import com.anto426.unisdk.internal.network.contentOrNull
 import com.anto426.unisdk.internal.network.extractObjects
 import com.anto426.unisdk.internal.network.extractObjectsDeep
 import com.anto426.unisdk.internal.network.firstString
@@ -24,6 +22,9 @@ import com.anto426.unisdk.platform.currentAppVersionName
 import com.anto426.unisdk.platform.currentDeviceModelName
 import com.anto426.unisdk.platform.currentOsVersionLabel
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+private val HEX_64_TOKEN_REGEX = Regex("^[a-fA-F0-9]{64}$")
 
 /**
  * UniMol 4.0.0 removed the remote student badge endpoint (legacy 1112).
@@ -103,8 +104,8 @@ internal suspend fun UniBackendEngine.fetchConnectedDevices(
             "id", "device_id", "deviceId", "id_dispositivo", "idDispositivo",
             "token", "sessionToken", "session_token", "logoutToken",
         ) ?: item.entries.firstNotNullOfOrNull { (_, value) ->
-            val str = (value as? JsonPrimitive)?.contentOrNull()?.trim()
-            if (str != null && Regex("^[a-fA-F0-9]{64}$").matches(str)) str else null
+            val str = (value as? JsonPrimitive)?.contentOrNull?.trim()
+            if (str != null && HEX_64_TOKEN_REGEX.matches(str)) str else null
         }
         val lastLoginRaw = item.firstString(
             "lastLogin", "ultimo_accesso", "last_login", "lastAccess", "last_access",
@@ -169,10 +170,10 @@ internal suspend fun UniBackendEngine.submitDeviceDisconnection(
     targetToken: String,
 ): String {
     val cleanedTargetToken = targetToken.trim().takeIf { it.isNotBlank() }
-        ?: throw UniSdkArgumentException(localized(Res.string.backend_device_token_invalid))
+        ?: throw UniSdkArgumentException(backendString(Res.string.backend_device_token_invalid))
 
     performDeviceDisconnect(user = user, targetToken = cleanedTargetToken)
-    return localized(Res.string.backend_device_disconnect_success)
+    return backendString(Res.string.backend_device_disconnect_success)
 }
 
 internal suspend fun UniBackendEngine.submitAllOtherDevicesDisconnection(
@@ -188,7 +189,7 @@ internal suspend fun UniBackendEngine.submitAllOtherDevicesDisconnection(
         .filter { token -> token != localToken }
 
     if (targetIds.isEmpty()) {
-        return localized(Res.string.backend_device_disconnect_all_none)
+        return backendString(Res.string.backend_device_disconnect_all_none)
     }
 
     var disconnectedCount = 0
@@ -198,12 +199,8 @@ internal suspend fun UniBackendEngine.submitAllOtherDevicesDisconnection(
     }
 
     return if (disconnectedCount == 1) {
-        localized(Res.string.backend_device_disconnect_all_single)
+        backendString(Res.string.backend_device_disconnect_all_single)
     } else {
-        localized(Res.string.backend_device_disconnect_all_success, disconnectedCount)
+        backendString(Res.string.backend_device_disconnect_all_success, disconnectedCount)
     }
-}
-
-private fun localized(resource: StringResource, vararg args: Any): String {
-    return getString(resource, *args)
 }

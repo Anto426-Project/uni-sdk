@@ -30,12 +30,14 @@ fun resolveExamRoundBookingStateAt(
     return ExamRoundBookingState.BOOKABLE
 }
 
+private val BOOKING_TIME_COMPONENT_REGEX = Regex("""(?:T|\s)\d{1,2}:\d{2}""")
+
 private fun parseBookingBoundary(raw: String?, endOfDay: Boolean): LocalDateTime? {
     val value = raw?.trim()?.takeIf(String::isNotBlank) ?: return null
     // ISO timestamps may include an explicit UTC offset; compare them in university time.
     runCatching { Instant.parse(value).toLocalDateTime(TimeZone.of("Europe/Rome")) }.getOrNull()?.let { return it }
     val date = parseExamRoundRegistrationDate(value) ?: return null
-    val hasTime = Regex("""(?:T|\s)\d{1,2}:\d{2}""").containsMatchIn(value)
+    val hasTime = BOOKING_TIME_COMPONENT_REGEX.containsMatchIn(value)
     if (hasTime) return parseExamRoundDateTimeOrNull(value)
     return LocalDateTime(date, if (endOfDay) LocalTime(23, 59, 59, 999_999_999) else LocalTime(0, 0))
 }
@@ -54,15 +56,6 @@ fun resolveExamRoundBookingState(
     }
     if (end != null && today > end) {
         return ExamRoundBookingState.CLOSED
-    }
-    if (start != null || end != null) {
-        val started = start == null || today >= start
-        val notEnded = end == null || today <= end
-        return if (started && notEnded && fallbackOpen) {
-            ExamRoundBookingState.BOOKABLE
-        } else {
-            ExamRoundBookingState.CLOSED
-        }
     }
 
     return if (fallbackOpen) {

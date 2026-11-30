@@ -5,6 +5,24 @@ import com.anto426.unisdk.model.*
 import com.anto426.unisdk.session.LibrarySession
 import kotlinx.serialization.json.*
 
+private val HTML_WHITESPACE_REGEX = Regex("\\s+")
+private val HTML_ATTR_PATTERN = Regex("([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+)))?")
+private val HTML_ENTITY_REGEX = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);")
+private val HTML_NAMED_ENTITIES = mapOf(
+    "amp" to "&", "quot" to "\"", "apos" to "'", "lt" to "<", "gt" to ">", "nbsp" to " ",
+    "agrave" to "à", "egrave" to "è", "eacute" to "é", "igrave" to "ì", "ograve" to "ò", "ugrave" to "ù",
+)
+private val HTML_VOID_TAGS = setOf(
+    "input", "br", "hr", "img", "meta", "link", "area", "base", "source", "wbr", "embed", "param", "col",
+)
+private val HTML_SELF_CLOSING_CONTAINERS = setOf("li", "option", "tr", "td", "th")
+private val LIBRARY_TOTAL_REGEX = Regex("\\bdi\\s+([0-9.]+)", RegexOption.IGNORE_CASE)
+private val LIBRARY_ZERO_REGEX = Regex("\\b0\\b")
+private val LIBRARY_PAGINATION_HINT_REGEX = Regex("page|,\\s*[2-9][0-9]*", RegexOption.IGNORE_CASE)
+private val LIBRARY_TABLE_HEADER_REGEX = Regex("prenot|risorsa|prestito|scadenza", RegexOption.IGNORE_CASE)
+private val LIBRARY_BOOKING_USER_REGEX = Regex("Dashboard\\.prenotazioni\\.risorse\\(\\s*this\\s*,\\s*([^)]*)\\)")
+private val LIBRARY_CALENDAR_DATE_REGEX = Regex("^(?:[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}|[0-9]{4}-[0-9]{2}-[0-9]{2})$")
+
 /** Small commonMain HTML reader for forms, tables and server-generated handlers. No script execution. */
 internal class LibraryHtml(source: String) {
     class Element(val tag: String, val attrs: Map<String, String>, val parent: Element?) {
@@ -13,10 +31,10 @@ internal class LibraryHtml(source: String) {
         fun add(child: Element) { children += child; content += child }
         fun add(text: String) { content += text }
         fun text(): String = content.joinToString(" ") { if (it is Element) it.text() else it.toString() }
-            .replace(Regex("\\s+"), " ").trim()
+            .replace(HTML_WHITESPACE_REGEX, " ").trim()
         fun all(): List<Element> = buildList { children.forEach { add(it); addAll(it.all()) } }
         fun attr(name: String): String? = attrs[name]
-        fun hasClass(name: String) = attrs["class"].orEmpty().split(Regex("\\s+")).contains(name)
+        fun hasClass(name: String) = attrs["class"].orEmpty().split(HTML_WHITESPACE_REGEX).contains(name)
         fun nearest(vararg tags: String): Element? = if (tag in tags) this else parent?.nearest(*tags)
     }
     val root = Element("root", emptyMap(), null)
@@ -27,7 +45,6 @@ internal class LibraryHtml(source: String) {
     init {
         if (source.length > 2 * 1024 * 1024) invalidLibraryResponse()
         val stack = mutableListOf(root)
-        val voidTags = setOf("input", "br", "hr", "img", "meta", "link", "area", "base", "source", "wbr", "embed", "param", "col")
         var at = 0
         var count = 0
         while (at < source.length) {
@@ -65,16 +82,15 @@ internal class LibraryHtml(source: String) {
                 at = if (close < 0) source.length else source.indexOf('>', close).let { if (it < 0) source.length else it + 1 }
                 continue
             }
-            if (tag in setOf("li", "option", "tr", "td", "th") && stack.last().tag == tag) stack.removeAt(stack.lastIndex)
+            if (tag in HTML_SELF_CLOSING_CONTAINERS && stack.last().tag == tag) stack.removeAt(stack.lastIndex)
             val attrs = linkedMapOf<String, String>()
-            val attrPattern = Regex("([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+)))?")
-            attrPattern.findAll(raw.substring(tag.length)).forEach {
+            HTML_ATTR_PATTERN.findAll(raw.substring(tag.length)).forEach {
                 val name = it.groupValues[1].lowercase()
                 attrs[name] = libraryHtmlText(it.groups[2]?.value ?: it.groups[3]?.value ?: it.groups[4]?.value ?: "")
             }
             val node = Element(tag, attrs, stack.last())
             stack.last().add(node)
-            if (tag !in voidTags && !raw.endsWith('/')) {
+            if (tag !in HTML_VOID_TAGS && !raw.endsWith('/')) {
                 if (stack.size >= 128) invalidLibraryResponse()
                 stack += node
             }
@@ -82,7 +98,7 @@ internal class LibraryHtml(source: String) {
     }
 }
 
-internal fun libraryHtmlText(text: String): String = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);").replace(text) {
+internal fun libraryHtmlText(text: String): String = HTML_ENTITY_REGEX.replace(text) {
     val name = it.groupValues[1]
     val point = when {
         name.startsWith("#x", true) -> name.drop(2).toIntOrNull(16)
@@ -92,8 +108,7 @@ internal fun libraryHtmlText(text: String): String = Regex("&(#x[0-9a-fA-F]+|#[0
     when {
         point != null && point in 0..0x10ffff && point !in 0xd800..0xdfff -> if (point <= 0xffff) point.toChar().toString()
             else { val p = point - 0x10000; "${(0xd800 + (p shr 10)).toChar()}${(0xdc00 + (p and 1023)).toChar()}" }
-        else -> mapOf("amp" to "&", "quot" to "\"", "apos" to "'", "lt" to "<", "gt" to ">", "nbsp" to " ",
-            "agrave" to "à", "egrave" to "è", "eacute" to "é", "igrave" to "ì", "ograve" to "ò", "ugrave" to "ù")[name] ?: it.value
+        else -> HTML_NAMED_ENTITIES[name] ?: it.value
     }
 }
 
@@ -121,8 +136,8 @@ internal fun librarySearch(dto: JsonObject, page: Int): LibrarySearchPage {
         LibraryBookSummary(id, title, node.text())
     }
     val totalText = html.id("numdoc")?.text() ?: invalidLibraryResponse()
-    val total = Regex("\\bdi\\s+([0-9.]+)", RegexOption.IGNORE_CASE).find(totalText)?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
-        ?: if (books.isEmpty() && Regex("\\b0\\b").containsMatchIn(totalText)) 0 else invalidLibraryResponse()
+    val total = LIBRARY_TOTAL_REGEX.find(totalText)?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
+        ?: if (books.isEmpty() && LIBRARY_ZERO_REGEX.containsMatchIn(totalText)) 0 else invalidLibraryResponse()
     if ((total == 0) != books.isEmpty() || books.map { it.id }.toSet().size != books.size) invalidLibraryResponse()
     return LibrarySearchPage(books, page, total)
 }
@@ -151,7 +166,7 @@ internal fun jsonLibraryOptions(value: JsonElement): List<LibraryOption> = (valu
 private fun reservationRows(html: LibraryHtml, handlerPrefix: String): List<LibraryHtml.Element> {
     // Personal table pagination is not reconstructed yet: never return an incomplete snapshot.
     if (html.elements.any { node ->
-        if (node.tag != "a" || !Regex("page|,\\s*[2-9][0-9]*", RegexOption.IGNORE_CASE)
+        if (node.tag != "a" || !LIBRARY_PAGINATION_HINT_REGEX
                 .containsMatchIn(node.attr("onclick").orEmpty())) return@any false
         val args = listOf("Dashboard.panel", "Dashboard.open", "Dashboard.refresh")
             .firstNotNullOfOrNull { inlineArguments(node, it, 2) } ?: return@any false
@@ -167,7 +182,7 @@ private fun reservationRows(html: LibraryHtml, handlerPrefix: String): List<Libr
     }
     val tables = html.elements.filter { it.tag == "table" &&
         (it.all().any { n -> n.attr("onclick").orEmpty().contains(handlerPrefix) } ||
-            it.all().any { n -> n.tag == "th" && Regex("prenot|risorsa|prestito|scadenza", RegexOption.IGNORE_CASE).containsMatchIn(n.text()) }) }
+            it.all().any { n -> n.tag == "th" && LIBRARY_TABLE_HEADER_REGEX.containsMatchIn(n.text()) }) }
     if (tables.isEmpty()) {
         // Sebina also renders an explicit empty message instead of a table.
         if (html.elements.any { it.hasClass("dataTables_empty") || it.hasClass("dt-empty") }) return emptyList()
@@ -235,7 +250,7 @@ internal fun libraryBookingContext(dto: JsonObject, session: LibrarySession, for
         ?: throw UniSdkException(UniSdkErrorCode.LIBRARY_SERVICE_UNAVAILABLE)
     // The first argument is a DOM expression (this), not a data literal. Read the second argument only.
     val user = html.field("idUtente")?.attr("value")?.takeIf { it.isNotBlank() }
-        ?: Regex("Dashboard\\.prenotazioni\\.risorse\\(\\s*this\\s*,\\s*([^)]*)\\)").find((type.attr("onchange") ?: type.attr("onclick")).orEmpty())
+        ?: LIBRARY_BOOKING_USER_REGEX.find((type.attr("onchange") ?: type.attr("onclick")).orEmpty())
             ?.groupValues?.get(1)?.let { LibraryDwrReader(it).literal().textOrNull() }
         ?: invalidLibraryResponse()
     val rows = reservationRows(requireLibraryHtml(dto), "Dashboard.prenotazioni.")
@@ -257,13 +272,12 @@ internal fun libraryCalendar(source: String, session: LibrarySession, user: Stri
     // have an empty first cell rather than a rowspan. Keep that date in each slot.
     val rowDescriptions = mutableMapOf<LibraryHtml.Element, String>()
     val tableDates = mutableMapOf<LibraryHtml.Element, String>()
-    val datePattern = Regex("^(?:[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}|[0-9]{4}-[0-9]{2}-[0-9]{2})$")
     for (row in html.elements.filter { it.tag == "tr" }) {
         val table = row.nearest("table") ?: continue
         val first = row.children.firstOrNull { it.tag == "td" || it.tag == "th" } ?: continue
         val text = first.text()
         when {
-            datePattern.matches(text) -> tableDates[table] = text
+            LIBRARY_CALENDAR_DATE_REGEX.matches(text) -> tableDates[table] = text
             text.isNotBlank() -> tableDates.remove(table)
         }
         rowDescriptions[row] = if (text.isBlank() && tableDates[table] != null)

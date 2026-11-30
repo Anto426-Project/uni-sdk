@@ -23,3 +23,18 @@ data class CourseSyllabus(
     val adId: String? = null,
     val adCod: String? = null,
 )
+
+@Serializable
+data class MoodleCourse(
+    val name: String,
+    val fullName: String,
+    val url: String,
+    val unitCode: String? = null,
+)
+
+@Serializable
+data class MoodleCourseLookup(
+    val courses: List<MoodleCourse> = emptyList(),
+    val academicYear: Int? = null,
+    val searchUrl: String,
+)

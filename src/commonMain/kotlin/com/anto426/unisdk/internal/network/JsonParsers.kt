@@ -7,9 +7,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 internal fun JsonObjectBuilder.putNumericOrString(key: String, raw: String) {
@@ -25,47 +25,22 @@ internal fun UniBackendEngine.parseJson(raw: String): JsonElement? {
     return runCatching { json.parseToJsonElement(raw) }.getOrNull()
 }
 
-internal fun UniBackendEngine.extractErrorMessage(payload: JsonElement?): String? {
-    return when (payload) {
-        is JsonObject ->
-            payload.firstString(
-                "message",
-                "messaggio",
-                "error",
-                "errore",
-                "detail",
-                "description",
-            )
-
-        is JsonPrimitive -> payload.contentOrNull()?.takeIf { it.isNotBlank() }
-        else -> null
-    }
-}
-
-internal fun UniBackendEngine.extractObjectsDeep(payload: JsonElement?): List<JsonObject> {
-    val collected = mutableListOf<JsonObject>()
-    val seen = mutableSetOf<String>()
-
-    fun add(item: JsonObject) {
-        val key = item.toString()
-        if (seen.add(key)) {
-            collected += item
-        }
-    }
-
+internal fun UniBackendEngine.forEachJsonObjectDeep(
+    payload: JsonElement?,
+    onObject: (JsonObject) -> Unit,
+) {
     fun walk(node: JsonElement?) {
         when (node) {
             is JsonObject -> {
-                add(node)
-                node.values.forEach { child -> walk(child) }
+                onObject(node)
+                node.values.forEach(::walk)
             }
 
-            is JsonArray -> node.forEach { child -> walk(child) }
+            is JsonArray -> node.forEach(::walk)
             is JsonPrimitive -> {
-                val content = node.contentOrNull()?.trim() ?: return
+                val content = node.contentOrNull?.trim() ?: return
                 if ((content.startsWith("{") && content.endsWith("}")) ||
-                    (content.startsWith("[") &&
-                            content.endsWith("]"))
+                    (content.startsWith("[") && content.endsWith("]"))
                 ) {
                     walk(parseJson(content))
                 }
@@ -76,6 +51,18 @@ internal fun UniBackendEngine.extractObjectsDeep(payload: JsonElement?): List<Js
     }
 
     walk(payload)
+}
+
+internal fun UniBackendEngine.extractObjectsDeep(payload: JsonElement?): List<JsonObject> {
+    val collected = mutableListOf<JsonObject>()
+    val seen = mutableSetOf<String>()
+
+    forEachJsonObjectDeep(payload) { item ->
+        if (seen.add(item.toString())) {
+            collected += item
+        }
+    }
+
     return if (collected.isNotEmpty()) {
         collected
     } else {
@@ -121,7 +108,7 @@ internal fun JsonObject.firstString(vararg keys: String): String? {
         val value = this[key] ?: return@forEach
         val parsed =
             when (value) {
-                is JsonPrimitive -> value.contentOrNull()
+                is JsonPrimitive -> value.contentOrNull
                 is JsonObject -> value.firstString("value", "description", "label")
                 else -> null
             }
@@ -142,24 +129,7 @@ internal fun JsonObject.firstInt(vararg keys: String): Int? {
         primitive.doubleOrNull?.toInt()?.let {
             return it
         }
-        primitive.contentOrNull()?.toIntOrNull()?.let {
-            return it
-        }
-    }
-    return null
-}
-
-internal fun JsonObject.firstDouble(vararg keys: String): Double? {
-    keys.forEach { key ->
-        val value = this[key] ?: return@forEach
-        val primitive = value as? JsonPrimitive ?: return@forEach
-        primitive.doubleOrNull?.let {
-            return it
-        }
-        primitive.intOrNull?.toDouble()?.let {
-            return it
-        }
-        primitive.contentOrNull()?.toDoubleOrNull()?.let {
+        primitive.contentOrNull?.toIntOrNull()?.let {
             return it
         }
     }
@@ -176,7 +146,7 @@ internal fun JsonObject.firstBoolean(vararg keys: String): Boolean? {
         primitive.intOrNull?.let {
             return it == 1
         }
-        primitive.contentOrNull()?.let { raw ->
+        primitive.contentOrNull?.let { raw ->
             when (raw.lowercase()) {
                 "1", "true", "s", "yes" -> return true
                 "0", "false", "n", "no" -> return false
@@ -191,7 +161,7 @@ internal fun JsonObject.firstDelimitedString(vararg keys: String): String? {
         val value = this[key] ?: return@forEach
         when (value) {
             is JsonPrimitive -> {
-                val parsed = value.contentOrNull()?.trim().orEmpty()
+                val parsed = value.contentOrNull?.trim().orEmpty()
                 if (parsed.isNotBlank() && parsed != "null") {
                     return parsed
                 }
@@ -201,7 +171,7 @@ internal fun JsonObject.firstDelimitedString(vararg keys: String): String? {
                 val joined =
                     value
                         .mapNotNull { it as? JsonPrimitive }
-                        .mapNotNull { it.contentOrNull()?.trim() }
+                        .mapNotNull { it.contentOrNull?.trim() }
                         .filter { it.isNotBlank() && it != "null" }
                         .distinct()
                         .joinToString(",")
@@ -226,7 +196,7 @@ internal fun JsonObject.firstStringMap(vararg keys: String): Map<String, String>
                         value.forEach { (entryKey, entryValue) ->
                             val parsedValue =
                                 when (entryValue) {
-                                    is JsonPrimitive -> entryValue.contentOrNull()
+                                    is JsonPrimitive -> entryValue.contentOrNull
                                     is JsonObject ->
                                         entryValue.firstString(
                                             "url",
@@ -257,13 +227,9 @@ internal fun JsonObject.firstStringMap(vararg keys: String): Map<String, String>
 }
 
 internal fun JsonObject.objectOrNull(key: String): JsonObject? {
-    return runCatching { this[key]?.jsonObject }.getOrNull()
+    return this[key] as? JsonObject
 }
 
 internal fun JsonObject.arrayOrNull(key: String): JsonArray? {
     return this[key] as? JsonArray
-}
-
-internal fun JsonPrimitive.contentOrNull(): String? {
-    return runCatching { content }.getOrNull()
 }

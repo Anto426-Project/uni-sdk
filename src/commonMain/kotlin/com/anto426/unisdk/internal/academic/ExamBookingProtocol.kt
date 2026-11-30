@@ -2,7 +2,6 @@ package com.anto426.unisdk.internal.academic
 
 import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
-import com.anto426.unisdk.internal.network.contentOrNull
 import com.anto426.unisdk.internal.network.extractObjects
 import com.anto426.unisdk.internal.network.firstBoolean
 import com.anto426.unisdk.internal.network.firstInt
@@ -15,6 +14,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 
 /** UniMol 4.0.0 `/api/v1/esami/prenotaAppello` body (Bearer token in Authorization header). */
 internal fun buildExamBookingPayload(
@@ -153,7 +153,7 @@ internal fun UniBackendEngine.extractBookingMessage(payload: JsonElement?): Stri
             dataObj?.firstString("messaggio", "message", "msg", "detail", "description")
                 ?: payload.firstString("messaggio", "message", "msg", "error", "errore", "detail", "description")
         }
-        is JsonPrimitive -> payload.contentOrNull()
+        is JsonPrimitive -> payload.contentOrNull
         else -> null
     }?.takeIf { it.isNotBlank() }
 }

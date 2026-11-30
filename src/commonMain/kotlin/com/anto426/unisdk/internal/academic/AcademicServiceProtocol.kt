@@ -6,9 +6,8 @@ import com.anto426.unisdk.errors.UniSdkException
 import com.anto426.unisdk.internal.content.isTrustedBackendDocumentUrl
 import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.Res
-import com.anto426.unisdk.internal.engine.StringResource
 import com.anto426.unisdk.internal.engine.UniBackendEngine
-import com.anto426.unisdk.internal.engine.getString
+import com.anto426.unisdk.internal.engine.backendString
 import com.anto426.unisdk.internal.network.arrayOrNull
 import com.anto426.unisdk.internal.network.backendFailure
 import com.anto426.unisdk.internal.network.extractObjects
@@ -29,6 +28,8 @@ import com.anto426.unisdk.model.Career
 import com.anto426.unisdk.model.CourseSyllabus
 import com.anto426.unisdk.model.ExamRound
 import com.anto426.unisdk.model.ExamStatisticRecord
+import com.anto426.unisdk.model.MoodleCourse
+import com.anto426.unisdk.model.MoodleCourseLookup
 import com.anto426.unisdk.model.PagoPaInfo
 import com.anto426.unisdk.model.StudyPlan
 import com.anto426.unisdk.model.TaxDetail
@@ -54,7 +55,7 @@ internal suspend fun UniBackendEngine.fetchCareer(user: BackendUser): Career =
 
 internal fun UniBackendEngine.streamCareer(user: BackendUser): Flow<Career> = flow {
     val matId = user.matId
-        ?: throw UniSdkException(localized(Res.string.backend_mat_id_missing))
+        ?: throw UniSdkException(backendString(Res.string.backend_mat_id_missing))
     val (averagesJson, linesJson, initialCfuTarget) = coroutineScope {
         val averagesDeferred = async {
             getAcademicJson(
@@ -100,7 +101,7 @@ internal fun UniBackendEngine.streamCareer(user: BackendUser): Flow<Career> = fl
         "aaImmatricolazione", "aa_immatricolazione",
     )
     val status = averageObject?.firstString("statoCarriera", "stato_carriera", "stato", "careerStatus")
-        ?: localized(Res.string.backend_career_status_regular)
+        ?: backendString(Res.string.backend_career_status_regular)
 
     val initialCareer = Career(
         average = averageValue ?: "-",
@@ -163,7 +164,7 @@ internal fun UniBackendEngine.streamExamRounds(
     user: BackendUser,
 ): Flow<List<ExamRound>> = channelFlow {
     val matId = user.matId
-        ?: throw UniSdkException(localized(Res.string.backend_mat_id_missing))
+        ?: throw UniSdkException(backendString(Res.string.backend_mat_id_missing))
 
     val availableJson = getAcademicJson(
         endpointTemplate = ApiConfig.examRoundsEndpoint,
@@ -269,9 +270,9 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
     adsceId: String,
 ): CourseSyllabus {
     val matId = user.matId
-        ?: throw UniSdkException(localized(Res.string.backend_mat_id_missing))
+        ?: throw UniSdkException(backendString(Res.string.backend_mat_id_missing))
     val normalizedAdsceId = adsceId.trim().takeIf { it.isNotBlank() }
-        ?: throw UniSdkArgumentException(localized(Res.string.backend_exam_booking_course_id_missing))
+        ?: throw UniSdkArgumentException(backendString(Res.string.backend_exam_booking_course_id_missing))
 
     val payload = getAcademicJson(
         endpointTemplate = ApiConfig.courseSyllabusEndpoint,
@@ -280,7 +281,7 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
     )
 
     val item = extractObjects(payload).firstOrNull()
-        ?: throw UniSdkException(localized(Res.string.backend_course_syllabus_not_available))
+        ?: throw UniSdkException(backendString(Res.string.backend_course_syllabus_not_available))
 
     val resolvedAdsceId = item.firstString("adsceId", "ADSCE_ID", "id", "adId")
         ?.trim()
@@ -339,7 +340,7 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
     val tipoAttivitaFromLine = matchedLine?.firstString("tipoAttDes", "tipoAttCod", "taf", "tipoAttivita")
     val linguaFromLine = matchedLine?.firstString("linguaDes", "linguaInsegnamento", "lingua", "language")
     val resolvedTitle = resolveCourseSyllabusTitle(syllabusItem = item, matchedLine = matchedLine)
-        ?: localized(Res.string.backend_course_name_default)
+        ?: backendString(Res.string.backend_course_name_default)
     val resolvedAaOffId = item.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
         ?: item.objectOrNull("chiaveADContestualizzata")?.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
         ?: matchedLine?.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
@@ -538,14 +539,14 @@ internal suspend fun UniBackendEngine.submitExamRoundBooking(
 
     val adId = round.adId?.takeIf(String::isNotBlank)
         ?: resolvedRound?.adId?.takeIf(String::isNotBlank)
-        ?: throw UniSdkException(localized(Res.string.backend_exam_booking_course_id_missing))
+        ?: throw UniSdkException(backendString(Res.string.backend_exam_booking_course_id_missing))
     val appId = round.appId?.takeIf(String::isNotBlank)
         ?: resolvedRound?.appId?.takeIf(String::isNotBlank)
-        ?: throw UniSdkException(localized(Res.string.backend_exam_booking_round_id_missing))
+        ?: throw UniSdkException(backendString(Res.string.backend_exam_booking_round_id_missing))
     val cdsId = round.cdsId?.takeIf(String::isNotBlank)
         ?: resolvedRound?.cdsId?.takeIf(String::isNotBlank)
         ?: user.cdsId?.takeIf(String::isNotBlank)
-        ?: throw UniSdkException(localized(Res.string.backend_exam_booking_cds_id_missing))
+        ?: throw UniSdkException(backendString(Res.string.backend_exam_booking_cds_id_missing))
     val adsceId = round.adsceId?.takeIf(String::isNotBlank)
         ?: resolvedRound?.adsceId?.takeIf(String::isNotBlank)
         ?: adId
@@ -562,7 +563,7 @@ internal suspend fun UniBackendEngine.submitExamRoundBooking(
     }
     val message = extractBookingMessage(response.payload)
     if (response.statusCode in 200..299 && isBookingSuccessfulPayload(response.payload, message)) {
-        return message ?: localized(Res.string.backend_exam_booking_success)
+        return message ?: backendString(Res.string.backend_exam_booking_success)
     }
     throw UniSdkException(UniSdkErrorCode.EXAM_BOOKING_UNAVAILABLE, httpStatus = response.statusCode)
 }
@@ -592,7 +593,7 @@ internal suspend fun UniBackendEngine.submitExamRoundCancellation(
     }
     val message = extractExamResponseMessage(response)
     if (response.statusCode in 200..299 && isCancellationSuccessfulPayload(response.payload, message)) {
-        return localized(Res.string.backend_exam_cancel_success)
+        return backendString(Res.string.backend_exam_cancel_success)
     }
     throw UniSdkException(UniSdkErrorCode.EXAM_CANCEL_UNAVAILABLE, httpStatus = response.statusCode)
 }
@@ -604,7 +605,7 @@ private fun UniBackendEngine.extractExamResponseMessage(
 
 internal suspend fun UniBackendEngine.fetchTaxes(user: BackendUser): Taxes {
     val registryId = user.anaId
-        ?: throw UniSdkException(localized(Res.string.backend_ana_id_missing))
+        ?: throw UniSdkException(backendString(Res.string.backend_ana_id_missing))
     val taxesJson = getAcademicJson(
         endpointTemplate = ApiConfig.taxesEndpoint,
         user = user,
@@ -623,7 +624,7 @@ internal suspend fun UniBackendEngine.fetchTaxes(user: BackendUser): Taxes {
         val paymentDate = item.firstString("paymentDate", "dataPagamento")?.let { normalizeDate(it) ?: it }
         TaxInstallment(
             title = item.firstString("description", "desMav1")
-                ?: localized(Res.string.backend_contribution_university),
+                ?: backendString(Res.string.backend_contribution_university),
             amount = amount,
             deadline = normalizeDate(dueDateRaw) ?: "-",
             paid = paid,
@@ -742,6 +743,72 @@ internal suspend fun UniBackendEngine.fetchTaxReceiptUrl(
     return url!!
 }
 
-private fun localized(resource: StringResource, vararg args: Any): String {
-    return getString(resource, *args)
+internal suspend fun UniBackendEngine.fetchMoodleCourses(
+    user: BackendUser,
+    courseCode: String,
+    academicYear: Int? = null,
+    unitCode: String? = null,
+): MoodleCourseLookup {
+    val cleanCode = courseCode.trim().takeIf(String::isNotBlank)
+        ?: throw UniSdkArgumentException(UniSdkErrorCode.INVALID_ARGUMENT)
+    val cleanUnit = unitCode?.trim()?.takeIf(String::isNotBlank)
+
+    val data = postV1Data(
+        url = ApiConfig.moodleCourseEndpoint,
+        user = user,
+        payload = buildJsonObject {
+            put("code", cleanCode)
+            if (academicYear != null && academicYear > 0) {
+                put("academicYear", academicYear)
+            }
+            if (cleanUnit != null) {
+                put("unitCode", cleanUnit)
+            }
+        },
+        fallbackError = UniSdkErrorCode.CONTENT_NOT_AVAILABLE,
+    ) as? JsonObject ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID)
+
+    val coursesArray = data.arrayOrNull("courses")
+        ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID)
+
+    val courses = coursesArray.mapNotNull { node ->
+        val obj = node as? JsonObject ?: return@mapNotNull null
+        val url = obj.firstString("url")?.trim()?.takeIf(::isSafeWebUrl) ?: return@mapNotNull null
+        val name = obj.firstString("name")?.trim().orEmpty()
+        val fullName = obj.firstString("fullName")?.trim()?.takeIf(String::isNotBlank) ?: name
+        MoodleCourse(
+            name = name.ifBlank { fullName },
+            fullName = fullName,
+            url = url,
+            unitCode = obj.firstString("unitCode")?.trim()?.takeIf(String::isNotBlank),
+        )
+    }
+
+    val searchUrl = data.firstString("searchUrl")?.trim()?.takeIf(::isSafeWebUrl)
+        ?: "https://learn.unimol.it/course/search.php?search=${encodeQueryValue(cleanCode)}"
+
+    return MoodleCourseLookup(
+        courses = courses,
+        academicYear = data.firstInt("academicYear"),
+        searchUrl = searchUrl,
+    )
+}
+
+private fun isSafeWebUrl(value: String): Boolean =
+    value.startsWith("https://", ignoreCase = true) || value.startsWith("http://", ignoreCase = true)
+
+private fun encodeQueryValue(value: String): String = buildString(value.length) {
+    for (byte in value.encodeToByteArray()) {
+        val ch = byte.toInt() and 0xFF
+        val isUnreserved = (ch in 'A'.code..'Z'.code) ||
+            (ch in 'a'.code..'z'.code) ||
+            (ch in '0'.code..'9'.code) ||
+            ch == '-'.code || ch == '_'.code || ch == '.'.code || ch == '~'.code
+        if (isUnreserved) {
+            append(ch.toChar())
+        } else {
+            append('%')
+            append(ch.toString(16).uppercase().padStart(2, '0'))
+        }
+    }
 }

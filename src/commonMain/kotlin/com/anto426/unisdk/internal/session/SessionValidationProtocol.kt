@@ -6,7 +6,6 @@ import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.logging.AppLog
 import com.anto426.unisdk.internal.network.arrayOrNull
-import com.anto426.unisdk.internal.network.contentOrNull
 import com.anto426.unisdk.internal.network.extractObjects
 import com.anto426.unisdk.internal.network.firstString
 import com.anto426.unisdk.internal.network.objectOrNull
@@ -23,6 +22,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 internal suspend fun UniBackendEngine.authenticateProfile(
@@ -142,7 +142,7 @@ private fun UniBackendEngine.findImageCandidate(
 ): String? {
     return when (element) {
         is JsonPrimitive -> {
-            val content = element.contentOrNull()?.trim()
+            val content = element.contentOrNull?.trim()
             if (content.isNullOrBlank() || content == "null") {
                 null
             } else if (hinted || looksLikeImageContent(content)) {

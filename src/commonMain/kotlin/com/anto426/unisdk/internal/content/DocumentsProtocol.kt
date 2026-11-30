@@ -5,7 +5,6 @@ import com.anto426.unisdk.errors.UniSdkException
 import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.arrayOrNull
-import com.anto426.unisdk.internal.network.contentOrNull
 import com.anto426.unisdk.internal.network.firstInt
 import com.anto426.unisdk.internal.network.firstString
 import com.anto426.unisdk.internal.network.normalizeDate
@@ -22,6 +21,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 private const val MAX_DOCUMENT_QUERY_LENGTH = 80
@@ -105,7 +105,7 @@ internal fun UniBackendEngine.parseUniversityDocument(item: JsonObject): Univers
 
 private fun parseStringList(array: JsonArray?): List<String> =
     array?.mapNotNull { entry ->
-        (entry as? JsonPrimitive)?.contentOrNull()?.trim()?.takeIf(String::isNotBlank)
+        (entry as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
     }.orEmpty()
 
 internal fun isTrustedUniversityUrl(raw: String?): Boolean {

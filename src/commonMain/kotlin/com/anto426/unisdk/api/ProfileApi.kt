@@ -1,8 +1,5 @@
 package com.anto426.unisdk.api
 
-import com.anto426.unisdk.model.CloudPreferencesSaveResult
-import com.anto426.unisdk.model.CloudPreferencesSnapshot
-import com.anto426.unisdk.model.CloudPreferencesUpdate
 import com.anto426.unisdk.model.ConnectedDevice
 import com.anto426.unisdk.model.StudentDetails
 import com.anto426.unisdk.session.UniCredentials
@@ -35,15 +32,4 @@ interface ProfileApi {
         session: UniSession,
         credentials: UniCredentials,
     ): String
-
-    suspend fun loadCloudPreferences(
-        session: UniSession,
-        credentials: UniCredentials,
-    ): CloudPreferencesSnapshot
-
-    suspend fun saveCloudPreferences(
-        session: UniSession,
-        credentials: UniCredentials,
-        update: CloudPreferencesUpdate,
-    ): CloudPreferencesSaveResult
 }

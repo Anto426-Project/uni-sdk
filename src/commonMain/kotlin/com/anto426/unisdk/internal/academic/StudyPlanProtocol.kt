@@ -1,24 +1,23 @@
 package com.anto426.unisdk.internal.academic
 
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.engine.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.network.*
-import com.anto426.unisdk.internal.session.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.profile.*
-import com.anto426.unisdk.internal.survey.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-import com.anto426.unisdk.internal.update.*
-
+import com.anto426.unisdk.errors.UniSdkErrorCode
+import com.anto426.unisdk.errors.UniSdkFailure
+import com.anto426.unisdk.internal.engine.ApiConfig
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import com.anto426.unisdk.internal.network.extractObjects
+import com.anto426.unisdk.internal.network.firstBoolean
+import com.anto426.unisdk.internal.network.firstInt
+import com.anto426.unisdk.internal.network.firstString
+import com.anto426.unisdk.internal.network.normalizeDate
+import com.anto426.unisdk.internal.network.objectOrNull
+import com.anto426.unisdk.internal.network.optionalRemoteValue
+import com.anto426.unisdk.internal.session.BackendUser
+import com.anto426.unisdk.model.StudyPlanCourse
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 private data class StudyPlanCandidateItem(
     val course: StudyPlanCourse,
@@ -576,7 +575,7 @@ private fun UniBackendEngine.extractFallbackStudyPlanCourses(
                 when (item) {
                     is JsonObject -> StudyPlanCourse(title = extractFallbackCourseTitle(item, index))
                     is JsonPrimitive ->
-                        item.contentOrNull()
+                        item.contentOrNull
                             ?.takeIf { it.isNotBlank() }
                             ?.let { value -> StudyPlanCourse(title = value) }
 
@@ -586,7 +585,7 @@ private fun UniBackendEngine.extractFallbackStudyPlanCourses(
 
         is JsonObject -> listOf(StudyPlanCourse(title = extractFallbackCourseTitle(payload, 0)))
         is JsonPrimitive ->
-            payload.contentOrNull()
+            payload.contentOrNull
                 ?.takeIf { it.isNotBlank() }
                 ?.let { value -> listOf(StudyPlanCourse(title = value)) }
                 .orEmpty()

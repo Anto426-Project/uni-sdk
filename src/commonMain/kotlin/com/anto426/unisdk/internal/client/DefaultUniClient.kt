@@ -19,6 +19,7 @@ import com.anto426.unisdk.internal.academic.fetchCareer
 import com.anto426.unisdk.internal.academic.fetchCourseSyllabus
 import com.anto426.unisdk.internal.academic.fetchExamRounds
 import com.anto426.unisdk.internal.academic.fetchExamStatistics
+import com.anto426.unisdk.internal.academic.fetchMoodleCourses
 import com.anto426.unisdk.internal.academic.fetchStudyPlan
 import com.anto426.unisdk.internal.academic.fetchTaxDetail
 import com.anto426.unisdk.internal.academic.fetchTaxReceiptUrl
@@ -39,12 +40,10 @@ import com.anto426.unisdk.internal.library.createLibraryHttpClient
 import com.anto426.unisdk.internal.network.createDefaultBackendHttpClient
 import com.anto426.unisdk.internal.professor.fetchProfessorDashboard
 import com.anto426.unisdk.internal.professor.streamProfessorDashboard
-import com.anto426.unisdk.internal.profile.fetchCloudPreferences
 import com.anto426.unisdk.internal.profile.fetchConnectedDevices
 import com.anto426.unisdk.internal.profile.fetchStudentDetails
 import com.anto426.unisdk.internal.profile.loadProfileImageBySource
 import com.anto426.unisdk.internal.profile.performSelfSessionDisconnect
-import com.anto426.unisdk.internal.profile.saveCloudPreferences
 import com.anto426.unisdk.internal.profile.submitAllOtherDevicesDisconnection
 import com.anto426.unisdk.internal.profile.submitDeviceDisconnection
 import com.anto426.unisdk.internal.session.BackendUser
@@ -75,14 +74,12 @@ import com.anto426.unisdk.internal.update.fetchAppUpdateInfo
 import com.anto426.unisdk.model.AppUpdateInfo
 import com.anto426.unisdk.model.AttendanceRecord
 import com.anto426.unisdk.model.Career
-import com.anto426.unisdk.model.CloudPreferencesSaveResult
-import com.anto426.unisdk.model.CloudPreferencesSnapshot
-import com.anto426.unisdk.model.CloudPreferencesUpdate
 import com.anto426.unisdk.model.ConnectedDevice
 import com.anto426.unisdk.model.CourseSyllabus
 import com.anto426.unisdk.model.ExamRound
 import com.anto426.unisdk.model.ExamStatisticRecord
 import com.anto426.unisdk.model.LoginCareerOption
+import com.anto426.unisdk.model.MoodleCourseLookup
 import com.anto426.unisdk.model.ProfessorDashboard
 import com.anto426.unisdk.model.StudentDetails
 import com.anto426.unisdk.model.StudyPlan
@@ -331,6 +328,22 @@ private class CareerApiImpl(private val engine: UniBackendEngine) : CareerApi {
         val resolved = engine.resolveSession(session, credentials)
         resolved.engine.fetchExamStatistics(resolved.user)
     }
+
+    override suspend fun findMoodleCourses(
+        session: UniSession,
+        credentials: UniCredentials,
+        courseCode: String,
+        academicYear: Int?,
+        unitCode: String?,
+    ): MoodleCourseLookup = sdkCall {
+        val resolved = engine.resolveSession(session, credentials)
+        resolved.engine.fetchMoodleCourses(
+            user = resolved.user,
+            courseCode = courseCode,
+            academicYear = academicYear,
+            unitCode = unitCode,
+        )
+    }
 }
 
 private class ExamsApiImpl(private val engine: UniBackendEngine) : ExamsApi {
@@ -495,23 +508,6 @@ private class ProfileApiImpl(private val engine: UniBackendEngine) : ProfileApi 
     ): String = sdkCall {
         val resolved = engine.resolveSession(session, credentials)
         resolved.engine.submitAllOtherDevicesDisconnection(resolved.user)
-    }
-
-    override suspend fun loadCloudPreferences(
-        session: UniSession,
-        credentials: UniCredentials,
-    ): CloudPreferencesSnapshot = sdkCall {
-        val resolved = engine.resolveSession(session, credentials)
-        resolved.engine.fetchCloudPreferences(resolved.user)
-    }
-
-    override suspend fun saveCloudPreferences(
-        session: UniSession,
-        credentials: UniCredentials,
-        update: CloudPreferencesUpdate,
-    ): CloudPreferencesSaveResult = sdkCall {
-        val resolved = engine.resolveSession(session, credentials)
-        resolved.engine.saveCloudPreferences(resolved.user, update)
     }
 }
 

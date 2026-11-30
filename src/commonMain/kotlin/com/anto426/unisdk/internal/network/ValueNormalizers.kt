@@ -1,62 +1,11 @@
 package com.anto426.unisdk.internal.network
 
-import com.anto426.unisdk.model.*
-import com.anto426.unisdk.session.*
-import com.anto426.unisdk.errors.*
-import com.anto426.unisdk.platform.*
-import com.anto426.unisdk.internal.engine.*
-import com.anto426.unisdk.internal.logging.*
-import com.anto426.unisdk.internal.session.*
-import com.anto426.unisdk.internal.academic.*
-import com.anto426.unisdk.internal.professor.*
-import com.anto426.unisdk.internal.profile.*
-import com.anto426.unisdk.internal.survey.*
-import com.anto426.unisdk.internal.content.*
-import com.anto426.unisdk.internal.transport.*
-import com.anto426.unisdk.internal.update.*
-
-import com.anto426.unisdk.platform.APP_CHANNEL_STABLE
-import com.anto426.unisdk.platform.APP_TRACK_DEBUG
-import com.anto426.unisdk.platform.APP_TRACK_RELEASE
-import com.anto426.unisdk.platform.currentAppVersionName
-import com.anto426.unisdk.platform.cachePushSessionToken
-import com.anto426.unisdk.platform.currentDeviceAuthorizationUid
-import com.anto426.unisdk.platform.currentDeviceModelName
-import com.anto426.unisdk.platform.currentEpochMillis
-import com.anto426.unisdk.platform.currentOsVersionLabel
-import com.anto426.unisdk.platform.currentPushNotificationsToken
-import io.ktor.client.plugins.HttpRequestTimeoutException
-import io.ktor.client.plugins.cookies.cookies
-import io.ktor.client.request.get
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.put
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
-import io.ktor.http.Headers
-import io.ktor.http.HttpHeaders
-import io.ktor.http.URLBuilder
-import io.ktor.http.Url
-import io.ktor.http.encodeURLParameter
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.number
-import kotlinx.datetime.toLocalDateTime
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import com.anto426.unisdk.model.parseExamRoundDateTimeOrNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlin.io.encoding.Base64
 import kotlin.math.abs
+
+private val INLINE_TIME_COMPONENT_REGEX = Regex("""(?:T|\s)\d{1,2}:\d{2}""")
 
 internal fun UniBackendEngine.normalizeDateTime(raw: String?): String? {
     val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
@@ -93,15 +42,6 @@ internal fun UniBackendEngine.parseDateTimeForSort(raw: String?): Long {
     return Long.MIN_VALUE
 }
 
-internal fun UniBackendEngine.expandEndpoint(
-    endpointTemplate: String,
-    pathParams: Map<String, String>
-): String {
-    var endpoint = endpointTemplate
-    pathParams.forEach { (key, value) -> endpoint = endpoint.replace("{$key}", value) }
-    return endpoint
-}
-
 internal fun UniBackendEngine.buildDisplayName(
     profile: JsonObject,
     fallback: String
@@ -136,21 +76,11 @@ internal fun UniBackendEngine.mergeDateAndTime(date: String?, time: String?): St
             if (it.length >= 5) it.takeLast(8).take(5) else it
         }
     if (!cleanTime.isNullOrBlank()) return "$normalizedDate $cleanTime"
-    if (date != null && Regex("""(?:T|\s)\d{1,2}:\d{2}""").containsMatchIn(date)) {
+    if (date != null && INLINE_TIME_COMPONENT_REGEX.containsMatchIn(date)) {
         val parsed = parseExamRoundDateTimeOrNull(date) ?: return date
         return "${normalizeDate(parsed.date.toString())} ${parsed.time}"
     }
     return normalizedDate
-}
-
-internal fun UniBackendEngine.normalizeClockValue(raw: String?): String? {
-    val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
-    if (value.length >= 5 && value[2] == ':') {
-        return value.take(5)
-    }
-    val timeToken =
-        Regex("""\d{1,2}:\d{2}""").find(value)?.value ?: return value.take(5)
-    return timeToken.padStart(5, '0')
 }
 
 internal fun UniBackendEngine.normalizeMoney(raw: String?): String? {

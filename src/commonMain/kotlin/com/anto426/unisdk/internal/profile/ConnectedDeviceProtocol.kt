@@ -13,16 +13,16 @@ import com.anto426.unisdk.internal.network.firstString
 import com.anto426.unisdk.internal.network.postV1Raw
 import com.anto426.unisdk.internal.network.postV1WithBearer
 import com.anto426.unisdk.internal.network.putNumericOrString
+import com.anto426.unisdk.internal.network.sha256Hex
 import com.anto426.unisdk.internal.session.BackendUser
 import com.anto426.unisdk.internal.session.buildPushNotificationTokenSyncAttempts
-import com.anto426.unisdk.internal.update.sha256Hex
-import com.anto426.unisdk.platform.cachePushSessionToken
 import com.anto426.unisdk.platform.currentAppVersionName
-import com.anto426.unisdk.platform.currentDeviceAuthorizationUid
 import com.anto426.unisdk.platform.currentDeviceModelName
 import com.anto426.unisdk.platform.currentEpochMillis
 import com.anto426.unisdk.platform.currentOsVersionLabel
 import com.anto426.unisdk.platform.currentPushNotificationsToken
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonObject
@@ -31,8 +31,6 @@ import kotlinx.serialization.json.put
 
 private const val PUSH_BACKEND_LOG_TAG = "PushBackendSync"
 private const val DEVICE_INFO_SYNC_DEBOUNCE_MILLIS = 1_500L
-private var lastDeviceInfoSyncAttemptEpochMillis: Long = 0L
-private var lastDeviceInfoSyncToken: String? = null
 
 internal fun JsonObject.explicitCurrentDeviceVerdict(): Boolean? {
     firstBoolean(
@@ -101,22 +99,27 @@ internal suspend fun UniBackendEngine.updateDeviceInfoIfNeeded(user: BackendUser
             return
         }
     val now = currentEpochMillis()
-    val elapsedSinceLastAttempt = now - lastDeviceInfoSyncAttemptEpochMillis
-    if (lastDeviceInfoSyncToken == token && elapsedSinceLastAttempt in 0 until DEVICE_INFO_SYNC_DEBOUNCE_MILLIS) {
+    val debouncedElapsedMillis = deviceInfoSyncMutex.withLock {
+        val elapsedSinceLastAttempt = now - lastDeviceInfoSyncAttemptEpochMillis
+        if (lastDeviceInfoSyncToken == token && elapsedSinceLastAttempt in 0 until DEVICE_INFO_SYNC_DEBOUNCE_MILLIS) {
+            elapsedSinceLastAttempt
+        } else {
+            lastDeviceInfoSyncToken = token
+            lastDeviceInfoSyncAttemptEpochMillis = now
+            null
+        }
+    }
+    if (debouncedElapsedMillis != null) {
         AppLog.d(
             PUSH_BACKEND_LOG_TAG,
             "device info sync skipped (debounced)",
-            mapOf("elapsedMillis" to elapsedSinceLastAttempt),
+            mapOf("elapsedMillis" to debouncedElapsedMillis),
         )
         return
     }
-    lastDeviceInfoSyncToken = token
-    lastDeviceInfoSyncAttemptEpochMillis = now
-    cachePushSessionToken(token)
-
     val appVersion = currentAppVersionName().trim().takeIf { it.isNotBlank() } ?: ApiConfig.protocolAppVersion
     val deviceUid = deriveAccountScopedDeviceUuid(
-        baseDeviceUid = currentDeviceAuthorizationUid()?.trim()?.takeIf { it.isNotBlank() },
+        baseDeviceUid = null,
         user = user,
     )
     val rawModel = currentDeviceModelName()?.trim()?.takeIf { it.isNotBlank() } ?: "UniApp Device"
@@ -154,15 +157,18 @@ internal suspend fun UniBackendEngine.updateDeviceInfoIfNeeded(user: BackendUser
     AppLog.i(PUSH_BACKEND_LOG_TAG, "device info sync completed", mapOf("statusCode" to response.statusCode))
 
     if (notificationsToken != "virtual") {
-        runCatching { updateNotificationsTokenIfNeeded(user = user, notificationsToken = notificationsToken) }
-            .onFailure { error ->
-                AppLog.e(
-                    PUSH_BACKEND_LOG_TAG,
-                    "notification token sync failed",
-                    mapOf("notificationsToken" to AppLog.mask(notificationsToken)),
-                    error,
-                )
-            }
+        try {
+            updateNotificationsTokenIfNeeded(user = user, notificationsToken = notificationsToken)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            AppLog.e(
+                PUSH_BACKEND_LOG_TAG,
+                "notification token sync failed",
+                mapOf("notificationsToken" to AppLog.mask(notificationsToken)),
+                error,
+            )
+        }
     }
 }
 
@@ -173,7 +179,13 @@ private suspend fun UniBackendEngine.updateNotificationsTokenIfNeeded(
     val cleanedToken = notificationsToken.trim().takeIf { it.isNotBlank() } ?: return false
     val attempts = buildPushNotificationTokenSyncAttempts(notificationsToken = cleanedToken)
     for (attempt in attempts) {
-        val response = runCatching { postV1Raw(attempt.endpoint, user, attempt.payload) }.getOrNull() ?: continue
+        val response = try {
+            postV1Raw(attempt.endpoint, user, attempt.payload)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            continue
+        }
         if (response.statusCode in 200..299) {
             AppLog.i(
                 PUSH_BACKEND_LOG_TAG,

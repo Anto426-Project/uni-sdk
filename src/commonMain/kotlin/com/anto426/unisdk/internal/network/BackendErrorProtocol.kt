@@ -87,22 +87,27 @@ internal fun HttpJsonResponse.requireBackendSuccess(
     }
 }
 
+private val FATAL_SESSION_OR_AVAILABILITY_ERRORS = setOf(
+    UniSdkErrorCode.SESSION_INVALID,
+    UniSdkErrorCode.PASSWORD_INVALID,
+    UniSdkErrorCode.AUTH_INVALID_CREDENTIALS,
+    UniSdkErrorCode.SESSION_EXPIRED_LOGIN_AGAIN,
+    UniSdkErrorCode.AUTH_ATTESTATION_REQUIRED,
+    UniSdkErrorCode.AUTH_ATTESTATION_FAILED,
+    UniSdkErrorCode.APP_AVAILABILITY_UPDATE_REQUIRED,
+    UniSdkErrorCode.TOO_MANY_ATTEMPTS,
+)
+
+internal fun Throwable.isFatalSessionOrAvailabilityFailure(): Boolean =
+    this is UniSdkFailure && errorCode in FATAL_SESSION_OR_AVAILABILITY_ERRORS
+
 /** Optional enrichment may be absent, but cancellation and explicit auth/update failures must escape. */
 internal inline fun <T> optionalRemoteValue(block: () -> T): T? = try {
     block()
 } catch (error: CancellationException) {
     throw error
 } catch (error: Throwable) {
-    if (error is UniSdkFailure && error.errorCode in setOf(
-            UniSdkErrorCode.SESSION_INVALID,
-            UniSdkErrorCode.PASSWORD_INVALID,
-            UniSdkErrorCode.AUTH_INVALID_CREDENTIALS,
-            UniSdkErrorCode.SESSION_EXPIRED_LOGIN_AGAIN,
-            UniSdkErrorCode.AUTH_ATTESTATION_REQUIRED,
-            UniSdkErrorCode.AUTH_ATTESTATION_FAILED,
-            UniSdkErrorCode.APP_AVAILABILITY_UPDATE_REQUIRED,
-            UniSdkErrorCode.TOO_MANY_ATTEMPTS,
-        )) throw error
+    if (error.isFatalSessionOrAvailabilityFailure()) throw error
     null
 }
 

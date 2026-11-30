@@ -5,6 +5,7 @@ import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.extractObjectsDeep
 import com.anto426.unisdk.internal.network.firstString
+import com.anto426.unisdk.internal.network.isFatalSessionOrAvailabilityFailure
 import com.anto426.unisdk.internal.network.optionalRemoteValue
 import com.anto426.unisdk.internal.network.postV1Data
 import com.anto426.unisdk.internal.network.putNumericOrString
@@ -122,7 +123,8 @@ private suspend fun UniBackendEngine.loadProfessorSection(
             )
         } catch (cancellation: CancellationException) {
             throw cancellation
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+            if (error.isFatalSessionOrAvailabilityFailure()) throw error
             postV1Data(url = endpoint, user = user)
         }
     } else {
@@ -141,6 +143,7 @@ private suspend fun UniBackendEngine.loadProfessorSection(
 } catch (error: CancellationException) {
     throw error
 } catch (error: Throwable) {
+    if (error.isFatalSessionOrAvailabilityFailure()) throw error
     ProfessorSectionResult(error = error)
 }
 

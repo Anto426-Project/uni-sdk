@@ -2,10 +2,9 @@ package com.anto426.unisdk.internal.content
 
 import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
-import com.anto426.unisdk.internal.network.contentOrNull
 import com.anto426.unisdk.internal.network.extractObjectsDeep
 import com.anto426.unisdk.internal.network.firstString
-import com.anto426.unisdk.internal.network.parseJson
+import com.anto426.unisdk.internal.network.forEachJsonObjectDeep
 import com.anto426.unisdk.internal.network.postV1Data
 import com.anto426.unisdk.internal.session.BackendUser
 import com.anto426.unisdk.model.UniversityContact
@@ -16,6 +15,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 internal suspend fun UniBackendEngine.fetchUniversityContacts(
     user: BackendUser,
@@ -72,7 +72,7 @@ private fun UniBackendEngine.contactPhoneNumbers(item: JsonObject): List<String>
     ) + listOfNotNull(item["phones"], item["phoneNumbers"]).flatMap { value ->
         (value as? JsonArray)?.mapNotNull { entry ->
             when (entry) {
-                is JsonPrimitive -> entry.contentOrNull()
+                is JsonPrimitive -> entry.contentOrNull
                 is JsonObject -> entry.firstString("number", "value", "phone")
                 else -> null
             }
@@ -167,14 +167,16 @@ private fun resolveNewsAttachmentUrl(raw: String?): String? {
     return resolved
 }
 
+private val RELATIVE_UPLOAD_HREF_REGEX =
+    Regex("""\bhref\s*=\s*["'](/uploads/[^"'\s>]+)["']""", RegexOption.IGNORE_CASE)
+
 private fun extractFirstRelativeUploadUrl(html: String?): String? {
     if (html.isNullOrBlank()) return null
-    val match =
-        Regex("""\bhref\s*=\s*["'](/uploads/[^"'\s>]+)["']""", RegexOption.IGNORE_CASE)
-            .find(html)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?: return null
+    val match = RELATIVE_UPLOAD_HREF_REGEX
+        .find(html)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?: return null
     return resolveNewsAttachmentUrl(match)
 }
 
@@ -202,27 +204,7 @@ private fun UniBackendEngine.extractContactObjects(payload: JsonElement?): List<
         }
     }
 
-    fun walk(node: JsonElement?) {
-        when (node) {
-            is JsonArray -> node.forEach { child -> walk(child) }
-            is JsonObject -> {
-                addContactCandidate(node)
-                node.values.forEach { child -> walk(child) }
-            }
-
-            is JsonPrimitive -> {
-                val content = node.contentOrNull()?.trim() ?: return
-                if (content.startsWith("{") || content.startsWith("[")) {
-                    val nested = parseJson(content)
-                    walk(nested)
-                }
-            }
-
-            else -> Unit
-        }
-    }
-
-    walk(payload)
+    forEachJsonObjectDeep(payload, ::addContactCandidate)
     return collected
 }
 
@@ -280,14 +262,35 @@ private val nonBreakingHyphenRegex =
     Regex("""\u2011""")
 private val softHyphenWrappedLineRegex =
     Regex("""(?:\u00AD|&shy;|&#173;|&#xad;)\s*(?:\r\n|[\r\n\u0085\u2028\u2029])\s*""", RegexOption.IGNORE_CASE)
+private val markdownImageRegex = Regex("""!\[[^\]]*]\([^)]*\)""")
+private val markdownLinkRegex = Regex("""\[([^\]]+)]\([^)]+\)""")
+private val markdownFormattingCharsRegex = Regex("""[*_`#>]""")
+private val htmlScriptOrStyleRegex = Regex("""<(script|style)\b[^>]*>[\s\S]*?</\1>""", RegexOption.IGNORE_CASE)
+private val htmlImgTagRegex = Regex("""<img\b[^>]*>""", RegexOption.IGNORE_CASE)
+private val htmlAnchorTagRegex = Regex("""<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)</a>""", RegexOption.IGNORE_CASE)
+private val htmlHeadingTagRegex = Regex("""<h([1-4])\b[^>]*>([\s\S]*?)</h\1>""", RegexOption.IGNORE_CASE)
+private val htmlStrongTagRegex = Regex("""<strong\b[^>]*>([\s\S]*?)</strong>""", RegexOption.IGNORE_CASE)
+private val htmlBoldTagRegex = Regex("""<b\b[^>]*>([\s\S]*?)</b>""", RegexOption.IGNORE_CASE)
+private val htmlEmTagRegex = Regex("""<em\b[^>]*>([\s\S]*?)</em>""", RegexOption.IGNORE_CASE)
+private val htmlItalicTagRegex = Regex("""<i\b[^>]*>([\s\S]*?)</i>""", RegexOption.IGNORE_CASE)
+private val htmlBlockquoteTagRegex = Regex("""<blockquote\b[^>]*>([\s\S]*?)</blockquote>""", RegexOption.IGNORE_CASE)
+private val htmlHrTagRegex = Regex("""<hr\b[^>]*/?>""", RegexOption.IGNORE_CASE)
+private val htmlLiOpenTagRegex = Regex("""<li\b[^>]*>""", RegexOption.IGNORE_CASE)
+private val htmlLiCloseTagRegex = Regex("""</li>""", RegexOption.IGNORE_CASE)
+private val htmlBrTagRegex = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
+private val htmlBlockContainerTagRegex = Regex("""</?(?:p|div|section|article|ul|ol|tr|table|thead|tbody)\b[^>]*>""", RegexOption.IGNORE_CASE)
+private val htmlTableCellTagRegex = Regex("""</?(?:td|th)\b[^>]*>""", RegexOption.IGNORE_CASE)
+private val htmlAnyTagRegex = Regex("<[^>]+>")
+private val tripleNewlineRegex = Regex("""\n{3,}""")
+private val htmlEntityRegex = Regex("""&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);""")
 
 private fun normalizePlainNewsTitle(raw: String?): String? {
     val precleaned = raw?.replace(softHyphenWrappedLineRegex, "")
     val markdown = normalizeNewsRichText(precleaned) ?: return null
     return markdown
-        .replace(Regex("""!\[[^\]]*]\([^)]*\)"""), " ")
-        .replace(Regex("""\[([^\]]+)]\([^)]+\)"""), "$1")
-        .replace(Regex("""[*_`#>]"""), "")
+        .replace(markdownImageRegex, " ")
+        .replace(markdownLinkRegex, "$1")
+        .replace(markdownFormattingCharsRegex, "")
         .replace(nonBreakingHyphenRegex, "-")
         .replace(invisibleBreakFormattingRegex, "")
         .replace(unicodeLineBreakRegex, " ")
@@ -309,14 +312,14 @@ private fun normalizeNewsRichText(raw: String?): String? {
 
     // Decode double-escaped HTML before tag conversion only for entities, keeping structural tags intact.
     // Remove script/style blocks before converting structural HTML to clean Markdown.
-    text = text.replace(Regex("""<(script|style)\b[^>]*>[\s\S]*?</\1>""", RegexOption.IGNORE_CASE), " ")
+    text = text.replace(htmlScriptOrStyleRegex, " ")
 
-    text = Regex("""<img\b[^>]*>""", RegexOption.IGNORE_CASE).replace(text, " ")
+    text = htmlImgTagRegex.replace(text, " ")
 
-    text = Regex("""<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)</a>""", RegexOption.IGNORE_CASE)
+    text = htmlAnchorTagRegex
         .replace(text) { match ->
             val url = resolveNewsAttachmentUrl(match.groupValues[1]) ?: return@replace match.groupValues[2]
-            val inner = match.groupValues[2].replace(Regex("<[^>]+>"), " ").trim()
+            val inner = match.groupValues[2].replace(htmlAnyTagRegex, " ").trim()
             val label = decodeHtmlEntities(inner)
                 .replace(invisibleBreakFormattingRegex, "")
                 .replace(unicodeLineBreakRegex, " ")
@@ -326,9 +329,9 @@ private fun normalizeNewsRichText(raw: String?): String? {
             "[$label]($url)"
         }
 
-    text = Regex("""<h([1-4])\b[^>]*>([\s\S]*?)</h\1>""", RegexOption.IGNORE_CASE).replace(text) { match ->
+    text = htmlHeadingTagRegex.replace(text) { match ->
         val level = match.groupValues[1].toIntOrNull()?.coerceIn(1, 3) ?: 2
-        val heading = decodeHtmlEntities(match.groupValues[2].replace(Regex("<[^>]+>"), " "))
+        val heading = decodeHtmlEntities(match.groupValues[2].replace(htmlAnyTagRegex, " "))
             .replace(invisibleBreakFormattingRegex, "")
             .replace(unicodeLineBreakRegex, " ")
             .replace(unicodeHorizontalSpaceRegex, " ")
@@ -337,32 +340,32 @@ private fun normalizeNewsRichText(raw: String?): String? {
     }
 
     text = text
-        .replace(Regex("""<strong\b[^>]*>([\s\S]*?)</strong>""", RegexOption.IGNORE_CASE), "**$1**")
-        .replace(Regex("""<b\b[^>]*>([\s\S]*?)</b>""", RegexOption.IGNORE_CASE), "**$1**")
-        .replace(Regex("""<em\b[^>]*>([\s\S]*?)</em>""", RegexOption.IGNORE_CASE), "*$1*")
-        .replace(Regex("""<i\b[^>]*>([\s\S]*?)</i>""", RegexOption.IGNORE_CASE), "*$1*")
-        .replace(Regex("""<blockquote\b[^>]*>([\s\S]*?)</blockquote>""", RegexOption.IGNORE_CASE)) { m ->
-            val quote = m.groupValues[1].replace(Regex("<[^>]+>"), " ").trim()
+        .replace(htmlStrongTagRegex, "**$1**")
+        .replace(htmlBoldTagRegex, "**$1**")
+        .replace(htmlEmTagRegex, "*$1*")
+        .replace(htmlItalicTagRegex, "*$1*")
+        .replace(htmlBlockquoteTagRegex) { m ->
+            val quote = m.groupValues[1].replace(htmlAnyTagRegex, " ").trim()
             if (quote.isBlank()) "\n\n" else "\n\n> $quote\n\n"
         }
-        .replace(Regex("""<hr\b[^>]*/?>""", RegexOption.IGNORE_CASE), "\n\n---\n\n")
-        .replace(Regex("""<li\b[^>]*>""", RegexOption.IGNORE_CASE), "\n- ")
-        .replace(Regex("""</li>""", RegexOption.IGNORE_CASE), "\n")
-        .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
-        .replace(Regex("""</?(?:p|div|section|article|ul|ol|tr|table|thead|tbody)\b[^>]*>""", RegexOption.IGNORE_CASE), "\n\n")
-        .replace(Regex("""</?(?:td|th)\b[^>]*>""", RegexOption.IGNORE_CASE), " ")
-        .replace(Regex("<[^>]+>"), " ")
+        .replace(htmlHrTagRegex, "\n\n---\n\n")
+        .replace(htmlLiOpenTagRegex, "\n- ")
+        .replace(htmlLiCloseTagRegex, "\n")
+        .replace(htmlBrTagRegex, "\n")
+        .replace(htmlBlockContainerTagRegex, "\n\n")
+        .replace(htmlTableCellTagRegex, " ")
+        .replace(htmlAnyTagRegex, " ")
 
     text = decodeHtmlEntities(text)
-        .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
-        .replace(Regex("<[^>]+>"), " ")
+        .replace(htmlBrTagRegex, "\n")
+        .replace(htmlAnyTagRegex, " ")
         .replace(invisibleBreakFormattingRegex, "")
         .replace(unicodeLineBreakRegex, "\n")
     val cleanedLines =
         text.lines()
             .map { line -> line.replace(unicodeHorizontalSpaceRegex, " ").trim() }
             .joinToString("\n")
-            .replace(Regex("""\n{3,}"""), "\n\n")
+            .replace(tripleNewlineRegex, "\n\n")
             .trim()
     return cleanedLines.takeIf { it.isNotBlank() }
 }
@@ -406,7 +409,7 @@ private fun mapDecodedCodePoint(code: Int): String =
     }
 
 private fun decodeHtmlEntitiesOnce(input: String): String {
-    return Regex("""&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);""").replace(input) { match ->
+    return htmlEntityRegex.replace(input) { match ->
         val entity = match.groupValues[1]
         when {
             entity.startsWith("#x", ignoreCase = true) ->

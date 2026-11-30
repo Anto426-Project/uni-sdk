@@ -1,7 +1,7 @@
-# Backend protocol: UniMol 4.0.0
+# Backend protocol: UniMol 4.1.1
 
-The protocol was checked against the Android APK extracted on 28 November 2026
-(package `it.unimol.app.studenti`, version `4.0.0`, version code `40000`). The
+The protocol was checked against the Android APK extracted on 30 November 2026
+(package `it.unimol.app.studenti`, version `4.1.1`, version code `40101`). The
 source of truth for routing, wire headers, authentication and request/response
 schemas is the official client's bundled API catalogue and call sites. HTTP
 tests use `MockEngine` fixture responses; no personal account was used for
@@ -12,7 +12,7 @@ authenticated verification.
 All calls target `https://app.unimol.it/api/v1/...` and send the v2 wire headers:
 
 - `X-Session-Protocol: 2`
-- `X-App-Version: 4.0.0`
+- `X-App-Version: 4.1.1`
 - `X-App-Platform: android` (or `ios`)
 - `Authorization: Bearer <token>` on every authenticated endpoint (`token` is
   never duplicated in the JSON body).
@@ -94,6 +94,7 @@ logged or persisted by a provider.
 | `POST /esami/prenotaAppello` | `{"ad_id", "app_id", "adsce_id", "cds_id"}` | Book exam round |
 | `POST /esami/cancellaPrenotazione` | `{"ad_id", "app_id", "adsce_id", "cds_id"?}` | Cancel confirmed reservation |
 | `POST /esami/dettaglioAppello` | `{"cds_id", "ad_id", "app_id"}` | Exam round students & committee |
+| `POST /esami/corsoMoodle` | `{"code", "academicYear"?, "unitCode"?}` | Resolve Moodle course URLs and search fallback |
 | `POST /questionari/elenco` | `{}` | Native survey list |
 | `POST /questionari/compilazione` | `{"azione": "inizia"\|"pagine"\|"conferma", ...}` | Native survey compilation |
 
