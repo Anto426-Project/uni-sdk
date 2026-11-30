@@ -17,6 +17,7 @@ import com.anto426.unisdk.internal.network.sha256Hex
 import com.anto426.unisdk.internal.session.BackendUser
 import com.anto426.unisdk.internal.session.buildPushNotificationTokenSyncAttempts
 import com.anto426.unisdk.platform.AppInfoProvider
+import com.anto426.unisdk.platform.currentAppVersionName
 import com.anto426.unisdk.platform.currentDeviceModelName
 import com.anto426.unisdk.platform.currentEpochMillis
 import com.anto426.unisdk.platform.currentOsVersionLabel
@@ -117,10 +118,12 @@ internal suspend fun UniBackendEngine.updateDeviceInfoIfNeeded(user: BackendUser
         )
         return
     }
-    // Report protocolAppVersion ("4.1.1") matching X-App-Version header so backend cleanup jobs
-    // never classify the session as a deprecated 2.x client, and scope UUID per applicationId so
-    // Release and Debug builds installed side-by-side never overwrite each other's device session.
-    val appVersion = ApiConfig.protocolAppVersion
+    // Report UniApp's installed version in device metadata while keeping X-App-Version at protocolAppVersion,
+    // and scope UUID per applicationId so Release and Debug builds never overwrite each other's session.
+    val appVersion = currentAppVersionName()
+        .trim()
+        .takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+        ?: ApiConfig.protocolAppVersion
     val appScope = AppInfoProvider.current.applicationId.trim().takeIf { it.isNotBlank() }
         ?: AppInfoProvider.current.buildType
     val deviceUid = deriveAccountScopedDeviceUuid(

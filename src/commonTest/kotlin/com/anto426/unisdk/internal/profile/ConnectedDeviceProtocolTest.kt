@@ -149,7 +149,7 @@ class ConnectedDeviceProtocolTest {
     }
 
     @Test
-    fun updateDeviceInfoReportsProtocolAppVersionAndScopesUuidByApplicationId() = runTest {
+    fun updateDeviceInfoReportsUniAppVersionAndScopesUuidByApplicationId() = runTest {
         val previousInfo = AppInfoProvider.current
         val capturedPayloads = mutableListOf<JsonObject>()
         val client = HttpClient(MockEngine { request ->
@@ -160,18 +160,18 @@ class ConnectedDeviceProtocolTest {
         })
         try {
             AppInfoProvider.initialize(
-                AppInfo(versionName = "2.2.1", applicationId = "com.anto426.uniapp", isDebuggable = false),
+                AppInfo(versionName = "2.2.2", applicationId = "com.anto426.uniapp", isDebuggable = false),
             )
             UniBackendEngine(client).updateDeviceInfoIfNeeded(user)
 
             AppInfoProvider.initialize(
-                AppInfo(versionName = "2.2.1-debug", applicationId = "com.anto426.uniapp.debug", isDebuggable = true),
+                AppInfo(versionName = "2.2.2-debug", applicationId = "com.anto426.uniapp.debug", isDebuggable = true),
             )
             UniBackendEngine(client).updateDeviceInfoIfNeeded(user)
 
             assertEquals(2, capturedPayloads.size)
-            assertEquals(ApiConfig.protocolAppVersion, capturedPayloads[0]["appVersion"]?.jsonPrimitive?.content)
-            assertEquals(ApiConfig.protocolAppVersion, capturedPayloads[1]["appVersion"]?.jsonPrimitive?.content)
+            assertEquals("2.2.2", capturedPayloads[0]["appVersion"]?.jsonPrimitive?.content)
+            assertEquals("2.2.2-debug", capturedPayloads[1]["appVersion"]?.jsonPrimitive?.content)
             val releaseUuid = capturedPayloads[0]["uuid"]?.jsonPrimitive?.content
             val debugUuid = capturedPayloads[1]["uuid"]?.jsonPrimitive?.content
             assertNotEquals(releaseUuid, debugUuid)
