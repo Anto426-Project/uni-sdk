@@ -2,6 +2,10 @@ package com.anto426.unisdk.internal.session
 
 import com.anto426.unisdk.UniClient
 import com.anto426.unisdk.UniClientConfig
+import com.anto426.unisdk.errors.UniSdkErrorCode
+import com.anto426.unisdk.errors.UniSdkException
+import com.anto426.unisdk.internal.engine.UniBackendEngine
+import com.anto426.unisdk.internal.network.postV1Data
 import com.anto426.unisdk.session.AuthenticationResult
 import com.anto426.unisdk.session.SessionResumeResult
 import com.anto426.unisdk.session.UniCredentials
@@ -22,6 +26,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -198,5 +203,101 @@ class AccountSwitchSessionRenewalTest {
         client.auth.closeSession(resumedA.session)
         val resumedB = assertIs<SessionResumeResult.Resumed>(client.auth.resumeSession(authB.ticket, credsB))
         assertEquals(authB.profile.id, resumedB.profile.id)
+    }
+
+    @Test
+    fun requestSentWithReplacedTokenRetriesWithCurrentTokenInsteadOfSessionInvalid() = runTest {
+        val seenBearers = mutableListOf<String>()
+        val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+        lateinit var raceEngine: UniBackendEngine
+        var flipped = false
+        val flipClient = HttpClient(
+            MockEngine { request ->
+                val bearer = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")?.trim().orEmpty()
+                seenBearers += bearer
+                if (!flipped && bearer == "tok-1") {
+                    flipped = true
+                    raceEngine.recordReplacedToken("tok-1", "tok-2")
+                    raceEngine.activeTokenOverride = "tok-2"
+                    respond(
+                        content = """{"error":"SESSION_INVALID","codice":-9}""",
+                        status = HttpStatusCode.Unauthorized,
+                        headers = jsonHeaders,
+                    )
+                } else if (bearer == "tok-2") {
+                    respond(
+                        content = """{"data":{"tasse":[]}}""",
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders,
+                    )
+                } else {
+                    respond(
+                        content = """{"error":"SESSION_INVALID","codice":-9}""",
+                        status = HttpStatusCode.Unauthorized,
+                        headers = jsonHeaders,
+                    )
+                }
+            },
+        )
+        raceEngine = UniBackendEngine(flipClient)
+        val user = BackendUser(
+            id = "u1",
+            displayName = "Mario Rossi",
+            degreeName = "CS",
+            isGuest = false,
+            token = "tok-1",
+            username = "175001",
+            password = "secret",
+        )
+        val data = raceEngine.postV1Data(
+            url = "https://app.unimol.it/api/v1/carriera/tasse",
+            user = user,
+        )
+        assertNotNull(data)
+        assertEquals(listOf("tok-1", "tok-2"), seenBearers)
+        flipClient.close()
+    }
+
+    @Test
+    fun transientUnauthorizedOnRenewalMapsToCinecaUnavailableAndNumericMatricolaAcceptsUsername() = runTest {
+        val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+        var transientFailure = true
+        val mockClient = HttpClient(
+            MockEngine {
+                if (transientFailure) {
+                    transientFailure = false
+                    respond(
+                        content = """{"msg":"Gateway timeout upstream"}""",
+                        status = HttpStatusCode.Unauthorized,
+                        headers = jsonHeaders,
+                    )
+                } else {
+                    respond(
+                        content = """{"data":{"username":"m.rossi","token":"tok-renewed","ttl":3600}}""",
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders,
+                    )
+                }
+            },
+        )
+        val engine = UniBackendEngine(mockClient)
+        val userWithMatricolaLogin = BackendUser(
+            id = "175001",
+            displayName = "Mario Rossi",
+            degreeName = "Informatica",
+            isGuest = false,
+            token = "tok-initial",
+            username = "175001",
+            password = "secret",
+        )
+
+        val err = assertFailsWith<UniSdkException> {
+            engine.renewSessionToken(userWithMatricolaLogin, "tok-initial")
+        }
+        assertEquals(UniSdkErrorCode.CINECA_UNAVAILABLE, err.errorCode)
+
+        val renewed = engine.renewSessionToken(userWithMatricolaLogin, "tok-initial")
+        assertEquals("tok-renewed", renewed)
+        mockClient.close()
     }
 }

@@ -6,6 +6,7 @@ import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.logging.AppLog
 import com.anto426.unisdk.internal.network.arrayOrNull
+import com.anto426.unisdk.internal.network.backendFailure
 import com.anto426.unisdk.internal.network.extractObjects
 import com.anto426.unisdk.internal.network.firstString
 import com.anto426.unisdk.internal.network.objectOrNull
@@ -45,6 +46,23 @@ internal suspend fun UniBackendEngine.authenticateProfile(
     }
     val prepared = prepareRegistrationPayload(loginPayload)
     val response = postV1Public(ApiConfig.registrationEndpoint, prepared)
+    response.backendFailure(
+        fallback = UniSdkErrorCode.AUTH_REGISTRATION_FAILED,
+        unauthorized = UniSdkErrorCode.AUTH_REGISTRATION_FAILED,
+    )?.let { failure ->
+        val root = response.payload as? JsonObject
+        AppLog.w(
+            "Auth",
+            "registration rejected",
+            mapOf(
+                "status" to response.statusCode,
+                "errorCode" to failure.errorCode.name,
+                "codice" to root?.firstString("codice", "code"),
+                "err" to root?.firstString("error", "errorCode"),
+            ),
+        )
+        throw failure
+    }
     response.requireBackendSuccess(
         fallback = UniSdkErrorCode.AUTH_REGISTRATION_FAILED,
         unauthorized = UniSdkErrorCode.AUTH_REGISTRATION_FAILED,

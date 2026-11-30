@@ -27,6 +27,12 @@ internal suspend fun UniBackendEngine.resolveActiveToken(
     user: BackendUser,
     allowProactiveRenewal: Boolean = true,
 ): String {
+    // Mirrors UniMol 4.1.1 CredentialsInterceptor: if a single-flight renewal is already in progress,
+    // wait for it to finish so concurrent requests use the freshly rotated token instead of the stale one.
+    if (allowProactiveRenewal && renewalMutex.isLocked) {
+        renewalMutex.withLock { }
+    }
+
     val currentToken = activeTokenOverride?.takeIf { it.isNotBlank() }
         ?: user.token?.trim()?.takeIf { it.isNotBlank() }
         ?: throw UniSdkException(UniSdkErrorCode.TOKEN_MISSING)
@@ -96,16 +102,24 @@ internal suspend fun UniBackendEngine.renewSessionToken(
         throw UniSdkException(UniSdkErrorCode.APP_AVAILABILITY_UPDATE_REQUIRED, httpStatus = response.statusCode)
     }
 
+    // Mirrors UniMol 4.1.1 SessionService.callRenew: only explicit SESSION_INVALID (-9/-2) or
+    // PASSWORD_INVALID (-8) invalidate the session; transient/unrecognized 401s map to CINECA_UNAVAILABLE.
     val failure = response.backendFailure(
         fallback = UniSdkErrorCode.CINECA_UNAVAILABLE,
-        unauthorized = UniSdkErrorCode.SESSION_INVALID,
+        unauthorized = UniSdkErrorCode.CINECA_UNAVAILABLE,
         unavailable = UniSdkErrorCode.CINECA_UNAVAILABLE,
     )
     if (failure != null) {
+        val root = response.payload as? JsonObject
         AppLog.w(
             "SessionRenewal",
             "session renewal rejected",
-            mapOf("status" to response.statusCode, "code" to failure.errorCode.name),
+            mapOf(
+                "status" to response.statusCode,
+                "code" to failure.errorCode.name,
+                "codice" to root?.firstString("codice", "code"),
+                "err" to root?.firstString("error", "errorCode"),
+            ),
         )
         throw failure
     }
@@ -116,9 +130,10 @@ internal suspend fun UniBackendEngine.renewSessionToken(
         ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
 
     val returnedUsername = data.firstString("username")?.trim()?.takeIf { it.isNotBlank() }
+    val nonNumericLoginUsername = user.username?.trim()?.takeIf { it.isNotBlank() && !it.all(Char::isDigit) }
     val acceptedUsernames = buildSet {
         user.cinecaUsername?.trim()?.takeIf { it.isNotBlank() }?.let { add(it.lowercase()); add(it.substringBefore("@").lowercase()) }
-        user.username?.trim()?.takeIf { it.isNotBlank() }?.let { add(it.lowercase()); add(it.substringBefore("@").lowercase()) }
+        nonNumericLoginUsername?.let { add(it.lowercase()); add(it.substringBefore("@").lowercase()) }
         user.email?.trim()?.takeIf { it.isNotBlank() }?.let { add(it.lowercase()); add(it.substringBefore("@").lowercase()) }
     }
     if (acceptedUsernames.isNotEmpty() &&
@@ -126,7 +141,11 @@ internal suspend fun UniBackendEngine.renewSessionToken(
         returnedUsername.lowercase() !in acceptedUsernames &&
         returnedUsername.substringBefore("@").lowercase() !in acceptedUsernames
     ) {
-        AppLog.w("SessionRenewal", "renewed session belongs to a different account")
+        AppLog.w(
+            "SessionRenewal",
+            "renewed session belongs to a different account",
+            mapOf("returned" to AppLog.mask(returnedUsername)),
+        )
         throw UniSdkException(UniSdkErrorCode.SESSION_INVALID, httpStatus = response.statusCode)
     }
 
@@ -136,6 +155,7 @@ internal suspend fun UniBackendEngine.renewSessionToken(
         ?: DEFAULT_SESSION_TTL_SECONDS
     val verifiedAt = currentEpochMillis()
 
+    recordReplacedToken(oldToken = expiredToken, newToken = nextToken)
     activeTokenOverride = nextToken
     tokenVerifiedAtOverride = verifiedAt
     tokenTtlOverride = nextTtl

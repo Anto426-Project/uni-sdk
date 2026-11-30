@@ -47,7 +47,22 @@ internal class UniBackendEngine(
     internal var activeTokenOverride: String? = null
     internal var tokenVerifiedAtOverride: Long? = null
     internal var tokenTtlOverride: Long? = null
+    internal val replacedSessionTokens: MutableSet<String> = LinkedHashSet()
     internal var onTokenRenewed: (suspend (newToken: String, verifiedAtEpochMillis: Long, ttlSeconds: Long) -> Unit)? = null
+
+    internal fun recordReplacedToken(oldToken: String, newToken: String) {
+        if (oldToken.isNotBlank() && oldToken != newToken) {
+            if (replacedSessionTokens.size >= 16) {
+                replacedSessionTokens.firstOrNull()?.let(replacedSessionTokens::remove)
+            }
+            replacedSessionTokens.add(oldToken)
+        }
+    }
+
+    internal fun isReplacedSessionToken(token: String): Boolean {
+        val current = activeTokenOverride?.takeIf { it.isNotBlank() } ?: return false
+        return token.isNotBlank() && token != current && token in replacedSessionTokens
+    }
 
     // Engine-scoped device info sync debounce state
     internal val deviceInfoSyncMutex = Mutex()

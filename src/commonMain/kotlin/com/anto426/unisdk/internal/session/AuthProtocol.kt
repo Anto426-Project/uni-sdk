@@ -139,6 +139,22 @@ private suspend fun UniBackendEngine.buildAuthenticatedUser(
     val resolvedUser = provisionalUser.copy(photoUrl = photoUrl, careers = listOf(resolvedCareer))
 
     optionalLoginMetadata { withTimeoutOrNull(4_000L) { updateDeviceInfoIfNeeded(resolvedUser) } }
+    val latestToken = activeTokenOverride?.takeIf { it.isNotBlank() } ?: resolvedUser.token
+    val latestVerifiedAt = tokenVerifiedAtOverride ?: resolvedUser.tokenVerifiedAtEpochMillis
+    val latestTtl = tokenTtlOverride ?: resolvedUser.tokenTtlSeconds
+    if (latestToken != resolvedUser.token) {
+        val syncedCareer = resolvedCareer.copy(
+            token = latestToken,
+            tokenVerifiedAtEpochMillis = latestVerifiedAt,
+            tokenTtlSeconds = latestTtl,
+        )
+        return resolvedUser.copy(
+            token = latestToken,
+            tokenVerifiedAtEpochMillis = latestVerifiedAt,
+            tokenTtlSeconds = latestTtl,
+            careers = listOf(syncedCareer),
+        )
+    }
     return resolvedUser
 }
 

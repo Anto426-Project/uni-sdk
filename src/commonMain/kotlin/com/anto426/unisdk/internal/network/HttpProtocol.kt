@@ -114,7 +114,30 @@ internal suspend fun UniBackendEngine.postV1Raw(
         throw UniSdkException(UniSdkErrorCode.APP_AVAILABILITY_UPDATE_REQUIRED, httpStatus = firstResponse.statusCode)
     }
 
-    if (!allowTokenRenewal || !firstResponse.isTokenExpired()) {
+    if (!allowTokenRenewal) {
+        return firstResponse
+    }
+
+    // Mirrors UniMol 4.1.1 CredentialsInterceptor.isStaleToken: if a parallel in-flight request
+    // already rotated initialToken -> activeTokenOverride, the server responds 401 SESSION_INVALID
+    // on initialToken. Retry once with the current renewed token instead of dropping the session.
+    if (firstResponse.statusCode == 401 && isReplacedSessionToken(initialToken)) {
+        val currentToken = activeTokenOverride?.takeIf { it.isNotBlank() && it != initialToken }
+        if (currentToken != null) {
+            AppLog.i(
+                "ApiV1",
+                "retrying request sent with replaced token",
+                mapOf("url" to url.substringAfter(ApiConfig.apiV1Base)),
+            )
+            val staleRetry = executeV1AuthenticatedPost(url, currentToken, cleanBody)
+            if (staleRetry.isAppUpdateRequired()) {
+                throw UniSdkException(UniSdkErrorCode.APP_AVAILABILITY_UPDATE_REQUIRED, httpStatus = staleRetry.statusCode)
+            }
+            return staleRetry
+        }
+    }
+
+    if (!firstResponse.isTokenExpired()) {
         return firstResponse
     }
 
