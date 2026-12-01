@@ -2,7 +2,6 @@ package com.anto426.unisdk.internal.session
 
 import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.errors.UniSdkException
-import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.logging.AppLog
 import com.anto426.unisdk.internal.network.arrayOrNull
@@ -17,7 +16,6 @@ import com.anto426.unisdk.internal.network.putNumericOrString
 import com.anto426.unisdk.internal.network.requireBackendSuccess
 import com.anto426.unisdk.internal.profile.isLikelyConnectedDeviceObject
 import com.anto426.unisdk.model.LoginCareerOption
-import com.anto426.unisdk.platform.currentPushNotificationsToken
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -41,11 +39,11 @@ internal suspend fun UniBackendEngine.authenticateProfile(
         if (selectedDipId.isNotEmpty()) putNumericOrString("dip_id", selectedDipId) else put("dip_id", "")
         put(
             "tokenNotifiche",
-            currentPushNotificationsToken()?.trim()?.takeIf { it.isNotBlank() } ?: "virtual",
+            currentPushToken() ?: "virtual",
         )
     }
     val prepared = prepareRegistrationPayload(loginPayload)
-    val response = postV1Public(ApiConfig.registrationEndpoint, prepared)
+    val response = postV1Public(endpoints.registrationEndpoint, prepared)
     response.backendFailure(
         fallback = UniSdkErrorCode.AUTH_REGISTRATION_FAILED,
         unauthorized = UniSdkErrorCode.AUTH_REGISTRATION_FAILED,
@@ -116,7 +114,7 @@ internal suspend fun UniBackendEngine.resolvePhotoUrl(
 
     val payload = optionalRemoteValue {
         postV1Data(
-            url = ApiConfig.profilePhotoIdEndpoint,
+            url = endpoints.profilePhotoIdEndpoint,
             user = user,
             allowPrimitiveData = true,
         )
@@ -144,7 +142,7 @@ private fun UniBackendEngine.ensureImageUrl(raw: String?): String? {
     if (normalized.isBlank()) {
         return null
     }
-    return "${ApiConfig.appOrigin}/$normalized"
+    return "${endpoints.appOrigin}/$normalized"
 }
 
 private fun UniBackendEngine.looksLikeRawBase64(value: String): Boolean {
@@ -248,7 +246,7 @@ internal fun UniBackendEngine.extractCareerOptions(
 internal suspend fun UniBackendEngine.validateSessionViaV1Devices(user: BackendUser): Boolean {
     val data = try {
         postV1Data(
-            url = ApiConfig.connectedDevicesEndpoint,
+            url = endpoints.connectedDevicesEndpoint,
             user = user,
             fallbackError = UniSdkErrorCode.REMOTE_REQUEST_FAILED,
             allowTokenRenewal = true,

@@ -2,11 +2,8 @@ package com.anto426.unisdk.internal.survey
 
 import com.anto426.unisdk.errors.UniSdkArgumentException
 import com.anto426.unisdk.errors.UniSdkErrorCode
-import com.anto426.unisdk.errors.UniSdkException
-import com.anto426.unisdk.internal.engine.ApiConfig
-import com.anto426.unisdk.internal.engine.Res
+import com.anto426.unisdk.internal.engine.BackendMessages
 import com.anto426.unisdk.internal.engine.UniBackendEngine
-import com.anto426.unisdk.internal.engine.backendString
 import com.anto426.unisdk.internal.network.postV1Data
 import com.anto426.unisdk.internal.network.putNumericOrString
 import com.anto426.unisdk.internal.session.BackendUser
@@ -17,7 +14,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * Native UniMol 4.0.0 survey service using:
+ * Native survey service using:
  * - `POST /api/v1/questionari/elenco`
  * - `POST /api/v1/questionari/compilazione` (`azione`: `"inizia"`, `"pagine"`, `"conferma"`)
  */
@@ -25,7 +22,7 @@ internal suspend fun UniBackendEngine.fetchSurveyCourses(
     user: BackendUser,
 ): List<SurveyCourse> {
     val payload = postV1Data(
-        url = ApiConfig.surveysEndpoint,
+        url = endpoints.surveysEndpoint,
         user = user,
         fallbackError = UniSdkErrorCode.SURVEY_REQUEST_FAILED,
     )
@@ -37,7 +34,7 @@ internal suspend fun UniBackendEngine.fetchSurveyCompilationStatus(
     adCod: String,
 ): Boolean {
     val normalizedAdCod = adCod.trim().takeIf { it.isNotBlank() }
-        ?: throw UniSdkArgumentException(backendString(Res.string.backend_survey_adcod_invalid))
+        ?: throw UniSdkArgumentException(UniSdkErrorCode.SURVEY_ADCOD_INVALID)
 
     val courses = fetchSurveyCourses(user)
     val matched = courses.firstOrNull { course ->
@@ -53,10 +50,10 @@ internal suspend fun UniBackendEngine.fetchSurveyFirstPage(
     tagList: String,
 ): SurveyForm {
     val normalizedCourseId = courseId.trim().takeIf { it.isNotBlank() }
-        ?: throw UniSdkArgumentException(backendString(Res.string.backend_survey_course_id_invalid))
+        ?: throw UniSdkArgumentException(UniSdkErrorCode.SURVEY_COURSE_ID_INVALID)
 
     val payload = postV1Data(
-        url = ApiConfig.surveyCompilationEndpoint,
+        url = endpoints.surveyCompilationEndpoint,
         user = user,
         payload = buildJsonObject {
             put("azione", "inizia")
@@ -74,13 +71,13 @@ internal suspend fun UniBackendEngine.fetchSurveyQuestions(
     request: SurveySaveRequest,
 ): SurveyForm {
     courseId.trim().takeIf { it.isNotBlank() }
-        ?: throw UniSdkArgumentException(backendString(Res.string.backend_survey_course_id_invalid))
+        ?: throw UniSdkArgumentException(UniSdkErrorCode.SURVEY_COURSE_ID_INVALID)
 
     val firstPage = request.surveyPageDtos.firstOrNull()
         ?: throw UniSdkArgumentException(UniSdkErrorCode.INVALID_ARGUMENT)
 
     val payload = postV1Data(
-        url = ApiConfig.surveyCompilationEndpoint,
+        url = endpoints.surveyCompilationEndpoint,
         user = user,
         payload = buildJsonObject {
             put("azione", "pagine")
@@ -102,10 +99,10 @@ internal suspend fun UniBackendEngine.submitSurveyAnswers(
     request: SurveySaveRequest,
 ): String {
     courseId.trim().takeIf { it.isNotBlank() }
-        ?: throw UniSdkArgumentException(backendString(Res.string.backend_survey_course_id_invalid))
+        ?: throw UniSdkArgumentException(UniSdkErrorCode.SURVEY_COURSE_ID_INVALID)
 
     postV1Data(
-        url = ApiConfig.surveyCompilationEndpoint,
+        url = endpoints.surveyCompilationEndpoint,
         user = user,
         payload = buildJsonObject {
             put("azione", "conferma")
@@ -116,5 +113,5 @@ internal suspend fun UniBackendEngine.submitSurveyAnswers(
         allowPrimitiveData = true,
         allowNullData = true,
     )
-    return backendString(Res.string.backend_survey_save_completed)
+    return BackendMessages.SURVEY_SAVE_COMPLETED
 }

@@ -1,9 +1,8 @@
 package com.anto426.unisdk.internal.survey
 
+import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.errors.UniSdkException
-import com.anto426.unisdk.internal.engine.Res
 import com.anto426.unisdk.internal.engine.UniBackendEngine
-import com.anto426.unisdk.internal.engine.backendString
 import com.anto426.unisdk.internal.network.arrayOrNull
 import com.anto426.unisdk.internal.network.extractObjects
 import com.anto426.unisdk.internal.network.firstBoolean
@@ -91,13 +90,13 @@ internal fun UniBackendEngine.parseSurveyStartResponse(
     payload: JsonElement,
 ): SurveyForm {
     val root = payload as? JsonObject
-        ?: throw UniSdkException(backendString(Res.string.backend_survey_page_not_found))
+        ?: throw UniSdkException(UniSdkErrorCode.SURVEY_PAGE_NOT_FOUND)
     val compilation = root.firstString("compilation", "questCompId")
     val pageObj = root.objectOrNull("page")
-        ?: throw UniSdkException(backendString(Res.string.backend_survey_page_not_found))
+        ?: throw UniSdkException(UniSdkErrorCode.SURVEY_PAGE_NOT_FOUND)
     val parsedPage = parseV1SurveyPage(pageObj, fallbackIndex = 0)
     if (parsedPage.questions.isEmpty()) {
-        throw UniSdkException(backendString(Res.string.backend_survey_page_not_found))
+        throw UniSdkException(UniSdkErrorCode.SURVEY_PAGE_NOT_FOUND)
     }
     return SurveyForm(
         userCompId = compilation,
@@ -117,7 +116,7 @@ internal fun UniBackendEngine.parseSurveyPagesResponse(
 ): SurveyForm {
     val root = payload as? JsonObject
     val pagesArray = root?.arrayOrNull("pages") ?: (payload as? JsonArray)
-        ?: throw UniSdkException(backendString(Res.string.backend_survey_page_not_found))
+        ?: throw UniSdkException(UniSdkErrorCode.SURVEY_PAGE_NOT_FOUND)
     val pages = pagesArray
         .mapIndexedNotNull { index, node ->
             val obj = node as? JsonObject ?: return@mapIndexedNotNull null
@@ -125,7 +124,7 @@ internal fun UniBackendEngine.parseSurveyPagesResponse(
         }
         .filter { it.questions.isNotEmpty() }
     if (pages.isEmpty()) {
-        throw UniSdkException(backendString(Res.string.backend_survey_page_not_found))
+        throw UniSdkException(UniSdkErrorCode.SURVEY_PAGE_NOT_FOUND)
     }
     val resolvedCompilation = root?.firstString("compilation") ?: compilation
     return SurveyForm(

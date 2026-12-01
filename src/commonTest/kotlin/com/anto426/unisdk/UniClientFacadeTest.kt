@@ -99,4 +99,54 @@ class UniClientFacadeTest {
             mockHttp.close()
         }
     }
+
+    @Test
+    fun uniClientRespectsCustomEndpointsAndProtocolVersion() = runTest {
+        val observedHosts = mutableListOf<String>()
+        val observedVersions = mutableListOf<String?>()
+        val mockHttp = HttpClient(MockEngine { request ->
+            observedHosts += request.url.host
+            observedVersions += request.headers["X-App-Version"]
+            when (request.url.encodedPath) {
+                "/api/v1/sessione/attestazione/challenge" ->
+                    respond("""{"data":{"verification_enabled":false}}""", headers = jsonHeaders)
+                "/api/v1/sessione/registra" ->
+                    respond(
+                        """{"data":{"profilo":{"nome":"Mario","cognome":"Bianchi","matricola":"54321","nome_cds":"Fisica","token":"staging-token","ttl":3600}}}""",
+                        headers = jsonHeaders,
+                    )
+                "/api/v1/profilo/fototessera" ->
+                    respond("""{"data":null}""", headers = jsonHeaders)
+                "/api/v1/sessione/aggiornaDeviceInfo" ->
+                    respond("""{"data":{"ok":true}}""", headers = jsonHeaders)
+                "/api/v1/contenuti/news" ->
+                    respond("""{"data":[{"id":"n-2","titolo":"Staging News","link":"/uploads/doc.pdf"}]}""", headers = jsonHeaders)
+                else -> error("Unexpected path: ${request.url.encodedPath}")
+            }
+        })
+
+        val client = UniClient(
+            UniClientConfig(
+                httpClient = mockHttp,
+                clientInfo = UniClientInfo(name = "CustomClient", version = "9.0.0", applicationId = "org.example.app"),
+                endpoints = UniEndpoints(
+                    appOrigin = "https://staging.example.edu",
+                    newsUploadsBase = "https://cdn.example.edu/uploads/",
+                    protocolAppVersion = "4.2.0",
+                    trustedDomainSuffixes = setOf("example.edu"),
+                ),
+            ),
+        )
+        try {
+            val credentials = UniCredentials("mario", "secret")
+            val auth = assertIs<AuthenticationResult.Authenticated>(client.auth.login(credentials))
+            val news = client.content.loadNews(auth.session, credentials)
+            assertEquals("https://cdn.example.edu/uploads/doc.pdf", news.single().sourceUrl)
+            assertEquals(setOf("staging.example.edu"), observedHosts.toSet())
+            assertEquals(setOf("4.2.0"), observedVersions.toSet())
+        } finally {
+            client.close()
+            mockHttp.close()
+        }
+    }
 }

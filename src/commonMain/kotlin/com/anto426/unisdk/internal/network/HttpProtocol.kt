@@ -9,8 +9,8 @@ import com.anto426.unisdk.internal.logging.AppLog
 import com.anto426.unisdk.internal.session.BackendUser
 import com.anto426.unisdk.internal.session.renewSessionToken
 import com.anto426.unisdk.internal.session.resolveActiveToken
-import com.anto426.unisdk.platform.currentEpochMillis
-import com.anto426.unisdk.platform.currentOsVersionLabel
+import com.anto426.unisdk.internal.platform.currentEpochMillis
+import com.anto426.unisdk.internal.platform.currentOsVersionLabel
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -30,31 +30,20 @@ internal fun resolveAppPlatformHeaderValue(): String {
     return if (osLabel.startsWith("ios", ignoreCase = true)) "ios" else "android"
 }
 
-private fun HttpRequestBuilder.applyUniMolV1Headers(bearerToken: String? = null) {
+private fun HttpRequestBuilder.applyUniMolV1Headers(
+    protocolAppVersion: String,
+    bearerToken: String? = null,
+) {
     header(HttpHeaders.Accept, ContentType.Application.Json.toString())
     header(ApiConfig.sessionProtocolHeader, ApiConfig.sessionProtocolVersion)
-    header(ApiConfig.appVersionHeader, ApiConfig.protocolAppVersion)
+    header(ApiConfig.appVersionHeader, protocolAppVersion)
     header(ApiConfig.appPlatformHeader, resolveAppPlatformHeaderValue())
     if (!bearerToken.isNullOrBlank()) {
         header(HttpHeaders.Authorization, "Bearer $bearerToken")
     }
 }
 
-internal suspend fun UniBackendEngine.getPublicJson(url: String): JsonElement? {
-    val response =
-        client.get(url) {
-            header(HttpHeaders.Accept, "application/vnd.github+json")
-            header(HttpHeaders.UserAgent, "UniApp")
-            header("X-GitHub-Api-Version", "2022-11-28")
-        }
-
-    if (response.status.value !in 200..299) {
-        return null
-    }
-    return parseJson(response.bodyAsText())
-}
-
-/** Sends a JSON POST to a UniMol 4.0.0 `/api/v1` endpoint without Bearer token (e.g. registration, challenge, session renewal). */
+/** Sends a JSON POST to an API v1 endpoint without Bearer token (e.g. registration, challenge, session renewal). */
 internal suspend fun UniBackendEngine.postV1Public(
     url: String,
     payload: JsonObject = buildJsonObject {},
@@ -62,7 +51,7 @@ internal suspend fun UniBackendEngine.postV1Public(
     val response =
         client.post(url) {
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-            applyUniMolV1Headers(bearerToken = null)
+            applyUniMolV1Headers(protocolAppVersion = endpoints.protocolAppVersion, bearerToken = null)
             setBody(payload.toString())
         }
     val body = response.bodyAsText()
@@ -73,11 +62,11 @@ internal suspend fun UniBackendEngine.postV1Public(
     )
 }
 
-/** Sends a GET to a UniMol 4.0.0 `/api/v1` public endpoint (e.g. annoCorrente, versione). */
+/** Sends a GET to an API v1 public endpoint (e.g. annoCorrente, versione). */
 internal suspend fun UniBackendEngine.getV1Public(url: String): HttpJsonResponse {
     val response =
         client.get(url) {
-            applyUniMolV1Headers(bearerToken = null)
+            applyUniMolV1Headers(protocolAppVersion = endpoints.protocolAppVersion, bearerToken = null)
         }
     val body = response.bodyAsText()
     return HttpJsonResponse(
@@ -127,7 +116,7 @@ internal suspend fun UniBackendEngine.postV1Raw(
             AppLog.i(
                 "ApiV1",
                 "retrying request sent with replaced token",
-                mapOf("url" to url.substringAfter(ApiConfig.apiV1Base)),
+                mapOf("url" to url.substringAfter(endpoints.apiV1Base)),
             )
             val staleRetry = executeV1AuthenticatedPost(url, currentToken, cleanBody)
             if (staleRetry.isAppUpdateRequired()) {
@@ -141,7 +130,7 @@ internal suspend fun UniBackendEngine.postV1Raw(
         return firstResponse
     }
 
-    AppLog.i("ApiV1", "token expired; renewing session", mapOf("url" to url.substringAfter(ApiConfig.apiV1Base)))
+    AppLog.i("ApiV1", "token expired; renewing session", mapOf("url" to url.substringAfter(endpoints.apiV1Base)))
     val renewedToken = renewSessionToken(user = user, expiredToken = initialToken)
     val retryResponse = executeV1AuthenticatedPost(url, renewedToken, cleanBody)
 
@@ -176,7 +165,7 @@ private suspend fun UniBackendEngine.executeV1AuthenticatedPost(
     val response =
         client.post(url) {
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-            applyUniMolV1Headers(bearerToken = bearerToken)
+            applyUniMolV1Headers(protocolAppVersion = endpoints.protocolAppVersion, bearerToken = bearerToken)
             setBody(bodyPayload.toString())
         }
     val body = response.bodyAsText()
@@ -188,7 +177,7 @@ private suspend fun UniBackendEngine.executeV1AuthenticatedPost(
 }
 
 /**
- * Sends an authenticated UniMol 4.0.0 `/api/v1` POST, checks backend error semantics,
+ * Sends an authenticated API v1 POST, checks backend error semantics,
  * and unwraps the required `{ "data": ... }` envelope.
  */
 internal suspend fun UniBackendEngine.postV1Data(
@@ -211,7 +200,7 @@ internal suspend fun UniBackendEngine.postV1Data(
             "ApiV1",
             "request failed",
             mapOf(
-                "path" to url.substringAfter(ApiConfig.apiV1Base),
+                "path" to url.substringAfter(endpoints.apiV1Base),
                 "status" to response.statusCode,
                 "errorCode" to failure.errorCode.name,
                 "codice" to root?.firstString("codice", "code"),
@@ -235,7 +224,7 @@ internal suspend fun UniBackendEngine.postV1Data(
             "ApiV1",
             "invalid response envelope",
             mapOf(
-                "path" to url.substringAfter(ApiConfig.apiV1Base),
+                "path" to url.substringAfter(endpoints.apiV1Base),
                 "status" to response.statusCode,
                 "errorCode" to error.errorCode.name,
                 "hasData" to (root != null && "data" in root),
@@ -251,7 +240,7 @@ internal suspend fun UniBackendEngine.postV1Data(
             "ApiV1",
             "request slow",
             mapOf(
-                "path" to url.substringAfter(ApiConfig.apiV1Base),
+                "path" to url.substringAfter(endpoints.apiV1Base),
                 "status" to response.statusCode,
                 "elapsedMs" to elapsedMs,
             ),

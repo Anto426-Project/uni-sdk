@@ -4,7 +4,7 @@ import com.anto426.unisdk.errors.*
 import com.anto426.unisdk.model.CareerType
 import com.anto426.unisdk.model.LoginCareerOption
 
-/** One-shot credentials supplied and owned by UniApp. Uni SDK never persists this object. */
+/** One-shot credentials supplied and owned by the caller. Uni SDK never persists this object. */
 class UniCredentials(
     username: String,
     password: String,
@@ -15,7 +15,7 @@ class UniCredentials(
     override fun toString(): String = "UniCredentials([REDACTED])"
 }
 
-/** Opaque capability for one authenticated UniApp usage cycle. */
+/** Opaque capability for one authenticated usage cycle. */
 class UniSession internal constructor() {
     override fun toString(): String = "UniSession([REDACTED])"
 }
@@ -23,7 +23,7 @@ class UniSession internal constructor() {
 /**
  * Opaque continuation material for the primary portal session.
  *
- * Uni SDK never persists this object. UniApp may export it and store the returned bytes in its
+ * Uni SDK never persists this object. Callers may export it and store the returned bytes in their
  * platform secure storage. Transport/PHP session material is never included.
  */
 class UniSessionTicket private constructor(payload: ByteArray) {

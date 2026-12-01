@@ -2,10 +2,7 @@ package com.anto426.unisdk.internal.profile
 
 import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.errors.UniSdkException
-import com.anto426.unisdk.internal.engine.ApiConfig
-import com.anto426.unisdk.internal.engine.Res
 import com.anto426.unisdk.internal.engine.UniBackendEngine
-import com.anto426.unisdk.internal.engine.backendString
 import com.anto426.unisdk.internal.logging.AppLog
 import com.anto426.unisdk.internal.network.backendFailure
 import com.anto426.unisdk.internal.network.firstBoolean
@@ -14,14 +11,11 @@ import com.anto426.unisdk.internal.network.postV1Raw
 import com.anto426.unisdk.internal.network.postV1WithBearer
 import com.anto426.unisdk.internal.network.putNumericOrString
 import com.anto426.unisdk.internal.network.sha256Hex
+import com.anto426.unisdk.internal.platform.currentDeviceModelName
+import com.anto426.unisdk.internal.platform.currentEpochMillis
+import com.anto426.unisdk.internal.platform.currentOsVersionLabel
 import com.anto426.unisdk.internal.session.BackendUser
 import com.anto426.unisdk.internal.session.buildPushNotificationTokenSyncAttempts
-import com.anto426.unisdk.platform.AppInfoProvider
-import com.anto426.unisdk.platform.currentAppVersionName
-import com.anto426.unisdk.platform.currentDeviceModelName
-import com.anto426.unisdk.platform.currentEpochMillis
-import com.anto426.unisdk.platform.currentOsVersionLabel
-import com.anto426.unisdk.platform.currentPushNotificationsToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
@@ -115,26 +109,19 @@ internal suspend fun UniBackendEngine.updateDeviceInfoIfNeeded(user: BackendUser
             PUSH_BACKEND_LOG_TAG,
             "device info sync skipped (debounced)",
             mapOf("elapsedMillis" to debouncedElapsedMillis),
+            enabled = debugLogging,
         )
         return
     }
-    // Report UniApp's installed version in device metadata while keeping X-App-Version at protocolAppVersion,
-    // and scope UUID per applicationId so Release and Debug builds never overwrite each other's session.
-    val rawAppVersion = currentAppVersionName()
-        .trim()
-        .takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
-    val appVersion = if (rawAppVersion != null) {
-        if (rawAppVersion.startsWith("UniApp", ignoreCase = true)) rawAppVersion else "UniApp $rawAppVersion"
-    } else {
-        ApiConfig.protocolAppVersion
-    }
-    val appScope = AppInfoProvider.current.applicationId.trim().takeIf { it.isNotBlank() }
-        ?: AppInfoProvider.current.buildType
+    // Report the client's installed version in device metadata while keeping X-App-Version at protocolAppVersion,
+    // and scope UUID per applicationId so separate apps or build variants never overwrite each other's session.
+    val appVersion = resolveReportedAppVersion()
+    val appScope = clientInfo.applicationId?.trim()?.takeIf { it.isNotBlank() } ?: "device"
     val deviceUid = deriveAccountScopedDeviceUuid(
         baseDeviceUid = appScope,
         user = user,
     )
-    val rawModel = currentDeviceModelName()?.trim()?.takeIf { it.isNotBlank() } ?: "UniApp Device"
+    val rawModel = currentDeviceModelName()?.trim()?.takeIf { it.isNotBlank() } ?: "Unknown Device"
     val manufacturer = rawModel.substringBefore(' ').trim().takeIf { it.isNotBlank() && it != rawModel } ?: "Android"
     val model = rawModel.removePrefix(manufacturer).trim().ifBlank { rawModel }
     val osLabel = currentOsVersionLabel()?.trim()?.takeIf { it.isNotBlank() } ?: "Android"
@@ -147,7 +134,7 @@ internal suspend fun UniBackendEngine.updateDeviceInfoIfNeeded(user: BackendUser
         .removePrefix("ios ")
         .trim()
         .ifBlank { osLabel }
-    val notificationsToken = currentPushNotificationsToken()?.trim()?.takeIf { it.isNotBlank() } ?: "virtual"
+    val notificationsToken = currentPushToken() ?: "virtual"
 
     val payload = buildJsonObject {
         put("uuid", deviceUid)
@@ -161,7 +148,7 @@ internal suspend fun UniBackendEngine.updateDeviceInfoIfNeeded(user: BackendUser
         put("tokenNotifiche", notificationsToken)
     }
 
-    val response = postV1Raw(ApiConfig.updateDeviceInfoEndpoint, user, payload)
+    val response = postV1Raw(endpoints.updateDeviceInfoEndpoint, user, payload)
     if (response.statusCode !in 200..299) {
         AppLog.w(PUSH_BACKEND_LOG_TAG, "device info sync failed", mapOf("statusCode" to response.statusCode))
         return
@@ -184,12 +171,28 @@ internal suspend fun UniBackendEngine.updateDeviceInfoIfNeeded(user: BackendUser
     }
 }
 
+internal fun UniBackendEngine.resolveReportedAppVersion(): String {
+    val rawAppVersion = clientInfo.version
+        ?.trim()
+        ?.takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+        ?: return endpoints.protocolAppVersion
+    val clientName = clientInfo.name.trim()
+    return if (clientName.isNotEmpty() && !rawAppVersion.startsWith(clientName, ignoreCase = true)) {
+        "$clientName $rawAppVersion"
+    } else {
+        rawAppVersion
+    }
+}
+
 private suspend fun UniBackendEngine.updateNotificationsTokenIfNeeded(
     user: BackendUser,
     notificationsToken: String,
 ): Boolean {
     val cleanedToken = notificationsToken.trim().takeIf { it.isNotBlank() } ?: return false
-    val attempts = buildPushNotificationTokenSyncAttempts(notificationsToken = cleanedToken)
+    val attempts = buildPushNotificationTokenSyncAttempts(
+        notificationsToken = cleanedToken,
+        endpoint = endpoints.updateNotificationsTokenEndpoint,
+    )
     for (attempt in attempts) {
         val response = try {
             postV1Raw(attempt.endpoint, user, attempt.payload)
@@ -217,7 +220,7 @@ private suspend fun UniBackendEngine.updateNotificationsTokenIfNeeded(
 
 internal suspend fun UniBackendEngine.performSelfSessionDisconnect(sessionToken: String) {
     val cleanedToken = sessionToken.trim().takeIf { it.isNotBlank() } ?: return
-    val response = postV1WithBearer(ApiConfig.logoutEndpoint, cleanedToken)
+    val response = postV1WithBearer(endpoints.logoutEndpoint, cleanedToken)
     AppLog.i(
         "ConnectedDevices",
         "self session disconnect response",
@@ -229,7 +232,7 @@ internal suspend fun UniBackendEngine.performSelfSessionDisconnect(sessionToken:
 }
 
 /**
- * UniMol 4.0.0 `/api/v1/sessione/disconnetti`:
+ * `/api/v1/sessione/disconnetti`:
  * - Self logout: `Authorization: Bearer <token>`, body `{}`
  * - Remote device revocation: `Authorization: Bearer <token>`, body `{ "device_id": "<targetId>" }`
  *   (no `pass` or `uuid` needed).
@@ -239,18 +242,18 @@ internal suspend fun UniBackendEngine.performDeviceDisconnect(
     targetToken: String,
 ) {
     val localToken = (activeTokenOverride ?: user.token)?.trim()?.takeIf { it.isNotBlank() }
-        ?: throw UniSdkException(backendString(Res.string.backend_token_session_not_available))
+        ?: throw UniSdkException(UniSdkErrorCode.TOKEN_SESSION_NOT_AVAILABLE)
     val cleanedTarget = targetToken.trim()
     val isRemoteDeviceRevocation = cleanedTarget != localToken
 
     val response = if (isRemoteDeviceRevocation) {
         postV1Raw(
-            url = ApiConfig.logoutEndpoint,
+            url = endpoints.logoutEndpoint,
             user = user,
             payload = buildJsonObject { putNumericOrString("device_id", cleanedTarget) },
         )
     } else {
-        postV1WithBearer(ApiConfig.logoutEndpoint, cleanedTarget)
+        postV1WithBearer(endpoints.logoutEndpoint, cleanedTarget)
     }
 
     AppLog.i(
@@ -298,7 +301,8 @@ internal fun UniBackendEngine.deriveAccountScopedDeviceUuid(
     baseDeviceUid: String?,
     user: BackendUser,
 ): String {
-    val digest = sha256Hex("uniapp|${baseDeviceUid ?: "device"}|${user.id}|${user.resolvedActiveCareerKey}")
+    val namespace = clientInfo.deviceNamespace.trim().ifBlank { "unisdk" }
+    val digest = sha256Hex("$namespace|${baseDeviceUid ?: "device"}|${user.id}|${user.resolvedActiveCareerKey}")
     return buildString(36) {
         append(digest.substring(0, 8))
         append('-')

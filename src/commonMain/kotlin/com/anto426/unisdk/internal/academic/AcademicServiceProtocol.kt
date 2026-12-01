@@ -3,11 +3,9 @@ package com.anto426.unisdk.internal.academic
 import com.anto426.unisdk.errors.UniSdkArgumentException
 import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.errors.UniSdkException
-import com.anto426.unisdk.internal.content.isTrustedBackendDocumentUrl
 import com.anto426.unisdk.internal.engine.ApiConfig
-import com.anto426.unisdk.internal.engine.Res
+import com.anto426.unisdk.internal.engine.BackendMessages
 import com.anto426.unisdk.internal.engine.UniBackendEngine
-import com.anto426.unisdk.internal.engine.backendString
 import com.anto426.unisdk.internal.network.arrayOrNull
 import com.anto426.unisdk.internal.network.backendFailure
 import com.anto426.unisdk.internal.network.extractObjects
@@ -55,18 +53,18 @@ internal suspend fun UniBackendEngine.fetchCareer(user: BackendUser): Career =
 
 internal fun UniBackendEngine.streamCareer(user: BackendUser): Flow<Career> = flow {
     val matId = user.matId
-        ?: throw UniSdkException(backendString(Res.string.backend_mat_id_missing))
+        ?: throw UniSdkException(UniSdkErrorCode.MAT_ID_MISSING)
     val (averagesJson, linesJson, initialCfuTarget) = coroutineScope {
         val averagesDeferred = async {
             getAcademicJson(
-                endpointTemplate = ApiConfig.gradeAveragesEndpoint,
+                endpointTemplate = endpoints.gradeAveragesEndpoint,
                 user = user,
                 pathParams = mapOf("matId" to matId),
             )
         }
         val linesDeferred = async {
             getAcademicJson(
-                endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
+                endpointTemplate = endpoints.academicRecordLinesEndpoint,
                 user = user,
                 pathParams = mapOf("matId" to matId),
             )
@@ -101,7 +99,7 @@ internal fun UniBackendEngine.streamCareer(user: BackendUser): Flow<Career> = fl
         "aaImmatricolazione", "aa_immatricolazione",
     )
     val status = averageObject?.firstString("statoCarriera", "stato_carriera", "stato", "careerStatus")
-        ?: backendString(Res.string.backend_career_status_regular)
+        ?: BackendMessages.CAREER_STATUS_REGULAR
 
     val initialCareer = Career(
         average = averageValue ?: "-",
@@ -164,10 +162,10 @@ internal fun UniBackendEngine.streamExamRounds(
     user: BackendUser,
 ): Flow<List<ExamRound>> = channelFlow {
     val matId = user.matId
-        ?: throw UniSdkException(backendString(Res.string.backend_mat_id_missing))
+        ?: throw UniSdkException(UniSdkErrorCode.MAT_ID_MISSING)
 
     val availableJson = getAcademicJson(
-        endpointTemplate = ApiConfig.examRoundsEndpoint,
+        endpointTemplate = endpoints.examRoundsEndpoint,
         user = user,
         pathParams = mapOf("matId" to matId),
         queryParams = mapOf("q" to "APPELLI_PRENOTABILI_E_FUTURI"),
@@ -209,7 +207,7 @@ private suspend fun UniBackendEngine.loadConfirmedExamReservations(
     matId: String,
 ): JsonArray {
     val payload = getAcademicJson(
-        endpointTemplate = ApiConfig.bookedExamReservationsEndpoint,
+        endpointTemplate = endpoints.bookedExamReservationsEndpoint,
         user = user,
         pathParams = mapOf("matId" to matId),
     )
@@ -270,18 +268,18 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
     adsceId: String,
 ): CourseSyllabus {
     val matId = user.matId
-        ?: throw UniSdkException(backendString(Res.string.backend_mat_id_missing))
+        ?: throw UniSdkException(UniSdkErrorCode.MAT_ID_MISSING)
     val normalizedAdsceId = adsceId.trim().takeIf { it.isNotBlank() }
-        ?: throw UniSdkArgumentException(backendString(Res.string.backend_exam_booking_course_id_missing))
+        ?: throw UniSdkArgumentException(UniSdkErrorCode.EXAM_BOOKING_COURSE_ID_MISSING)
 
     val payload = getAcademicJson(
-        endpointTemplate = ApiConfig.courseSyllabusEndpoint,
+        endpointTemplate = endpoints.courseSyllabusEndpoint,
         user = user,
         pathParams = mapOf("matId" to matId, "adsceId" to normalizedAdsceId),
     )
 
     val item = extractObjects(payload).firstOrNull()
-        ?: throw UniSdkException(backendString(Res.string.backend_course_syllabus_not_available))
+        ?: throw UniSdkException(UniSdkErrorCode.COURSE_SYLLABUS_NOT_AVAILABLE)
 
     val resolvedAdsceId = item.firstString("adsceId", "ADSCE_ID", "id", "adId")
         ?.trim()
@@ -320,7 +318,7 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
 
     val linesPayload = optionalRemoteValue {
         getAcademicJson(
-            endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
+            endpointTemplate = endpoints.academicRecordLinesEndpoint,
             user = user,
             pathParams = mapOf("matId" to matId),
         )
@@ -340,7 +338,7 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
     val tipoAttivitaFromLine = matchedLine?.firstString("tipoAttDes", "tipoAttCod", "taf", "tipoAttivita")
     val linguaFromLine = matchedLine?.firstString("linguaDes", "linguaInsegnamento", "lingua", "language")
     val resolvedTitle = resolveCourseSyllabusTitle(syllabusItem = item, matchedLine = matchedLine)
-        ?: backendString(Res.string.backend_course_name_default)
+        ?: BackendMessages.COURSE_NAME_DEFAULT
     val resolvedAaOffId = item.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
         ?: item.objectOrNull("chiaveADContestualizzata")?.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
         ?: matchedLine?.firstString("aaOffId", "AA_OFF_ID", "annoOfferta", "aaOff")
@@ -350,6 +348,7 @@ internal suspend fun UniBackendEngine.fetchCourseSyllabus(
         matchedLine = matchedLine,
         fallbackAaOffId = resolvedAaOffId,
         fallbackCdsId = user.cdsId,
+        courseCatalogueBase = endpoints.courseCatalogueBase,
     )
     val resolvedAdId = item.firstString("adId", "AD_ID", "ad_id")
         ?: item.objectOrNull("chiaveADContestualizzata")?.firstString("adId", "AD_ID", "ad_id")
@@ -386,7 +385,7 @@ internal suspend fun UniBackendEngine.fetchExamStatistics(
     user: BackendUser,
 ): List<ExamStatisticRecord> {
     val payload = getAcademicJson(
-        endpointTemplate = ApiConfig.examStatisticsEndpoint,
+        endpointTemplate = endpoints.examStatisticsEndpoint,
         user = user,
     )
     return extractObjects(payload).mapNotNull { item ->
@@ -456,6 +455,7 @@ internal fun resolveCourseSyllabusUrl(
     matchedLine: JsonObject? = null,
     fallbackAaOffId: String? = null,
     fallbackCdsId: String? = null,
+    courseCatalogueBase: String = ApiConfig.courseCatalogueBase,
 ): String? {
     fun JsonObject?.normalizedHttpsUrl(vararg keys: String): String? {
         val raw = this?.firstString(*keys)?.trim() ?: return null
@@ -502,6 +502,7 @@ internal fun resolveCourseSyllabusUrl(
         adId = adId,
         aaOrdId = aaOrdId,
         pdsId = pdsId,
+        courseCatalogueBase = courseCatalogueBase,
     )
 }
 
@@ -511,8 +512,9 @@ internal fun buildCourseCatalogueUrl(
     adId: String? = null,
     aaOrdId: String? = null,
     pdsId: String? = null,
+    courseCatalogueBase: String = ApiConfig.courseCatalogueBase,
 ): String {
-    val base = ApiConfig.courseCatalogueBase
+    val base = courseCatalogueBase.trimEnd('/')
     val cleanAa = aaOffId.trim()
     val cleanCds = cdsId.trim()
     val cleanAd = adId?.trim()?.takeIf { it.isNotBlank() && it != "0" }
@@ -539,14 +541,14 @@ internal suspend fun UniBackendEngine.submitExamRoundBooking(
 
     val adId = round.adId?.takeIf(String::isNotBlank)
         ?: resolvedRound?.adId?.takeIf(String::isNotBlank)
-        ?: throw UniSdkException(backendString(Res.string.backend_exam_booking_course_id_missing))
+        ?: throw UniSdkException(UniSdkErrorCode.EXAM_BOOKING_COURSE_ID_MISSING)
     val appId = round.appId?.takeIf(String::isNotBlank)
         ?: resolvedRound?.appId?.takeIf(String::isNotBlank)
-        ?: throw UniSdkException(backendString(Res.string.backend_exam_booking_round_id_missing))
+        ?: throw UniSdkException(UniSdkErrorCode.EXAM_BOOKING_ROUND_ID_MISSING)
     val cdsId = round.cdsId?.takeIf(String::isNotBlank)
         ?: resolvedRound?.cdsId?.takeIf(String::isNotBlank)
         ?: user.cdsId?.takeIf(String::isNotBlank)
-        ?: throw UniSdkException(backendString(Res.string.backend_exam_booking_cds_id_missing))
+        ?: throw UniSdkException(UniSdkErrorCode.EXAM_BOOKING_CDS_ID_MISSING)
     val adsceId = round.adsceId?.takeIf(String::isNotBlank)
         ?: resolvedRound?.adsceId?.takeIf(String::isNotBlank)
         ?: adId
@@ -557,13 +559,13 @@ internal suspend fun UniBackendEngine.submitExamRoundBooking(
         appId = appId,
         adsceId = adsceId,
     )
-    val response = postV1Raw(ApiConfig.examReservationEndpoint, user, payload)
+    val response = postV1Raw(endpoints.examReservationEndpoint, user, payload)
     response.backendFailure(UniSdkErrorCode.EXAM_BOOKING_UNAVAILABLE)?.let { failure ->
         if (failure.errorCode != UniSdkErrorCode.EXAM_BOOKING_UNAVAILABLE) throw failure
     }
     val message = extractBookingMessage(response.payload)
     if (response.statusCode in 200..299 && isBookingSuccessfulPayload(response.payload, message)) {
-        return message ?: backendString(Res.string.backend_exam_booking_success)
+        return message ?: BackendMessages.EXAM_BOOKING_SUCCESS
     }
     throw UniSdkException(UniSdkErrorCode.EXAM_BOOKING_UNAVAILABLE, httpStatus = response.statusCode)
 }
@@ -587,13 +589,13 @@ internal suspend fun UniBackendEngine.submitExamRoundCancellation(
         appId = appId,
         adsceId = adsceId,
     )
-    val response = postV1Raw(ApiConfig.deleteReservationEndpoint, user, payload)
+    val response = postV1Raw(endpoints.deleteReservationEndpoint, user, payload)
     response.backendFailure(UniSdkErrorCode.EXAM_CANCEL_UNAVAILABLE)?.let { failure ->
         if (failure.errorCode != UniSdkErrorCode.EXAM_CANCEL_UNAVAILABLE) throw failure
     }
     val message = extractExamResponseMessage(response)
     if (response.statusCode in 200..299 && isCancellationSuccessfulPayload(response.payload, message)) {
-        return backendString(Res.string.backend_exam_cancel_success)
+        return BackendMessages.EXAM_CANCEL_SUCCESS
     }
     throw UniSdkException(UniSdkErrorCode.EXAM_CANCEL_UNAVAILABLE, httpStatus = response.statusCode)
 }
@@ -605,9 +607,9 @@ private fun UniBackendEngine.extractExamResponseMessage(
 
 internal suspend fun UniBackendEngine.fetchTaxes(user: BackendUser): Taxes {
     val registryId = user.anaId
-        ?: throw UniSdkException(backendString(Res.string.backend_ana_id_missing))
+        ?: throw UniSdkException(UniSdkErrorCode.ANA_ID_MISSING)
     val taxesJson = getAcademicJson(
-        endpointTemplate = ApiConfig.taxesEndpoint,
+        endpointTemplate = endpoints.taxesEndpoint,
         user = user,
         queryParams = mapOf("persId" to registryId),
     )
@@ -624,7 +626,7 @@ internal suspend fun UniBackendEngine.fetchTaxes(user: BackendUser): Taxes {
         val paymentDate = item.firstString("paymentDate", "dataPagamento")?.let { normalizeDate(it) ?: it }
         TaxInstallment(
             title = item.firstString("description", "desMav1")
-                ?: backendString(Res.string.backend_contribution_university),
+                ?: BackendMessages.CONTRIBUTION_UNIVERSITY,
             amount = amount,
             deadline = normalizeDate(dueDateRaw) ?: "-",
             paid = paid,
@@ -653,7 +655,7 @@ internal suspend fun UniBackendEngine.fetchTaxDetail(
         ?: throw UniSdkArgumentException(UniSdkErrorCode.INVALID_ARGUMENT)
 
     val data = postV1Data(
-        url = ApiConfig.taxDetailEndpoint,
+        url = endpoints.taxDetailEndpoint,
         user = user,
         payload = buildJsonObject {
             val numericId = cleanId.toLongOrNull()
@@ -726,7 +728,7 @@ internal suspend fun UniBackendEngine.fetchTaxReceiptUrl(
     val lang = if (language.trim().equals("it", ignoreCase = true)) "it" else "en"
 
     val data = postV1Data(
-        url = ApiConfig.taxReceiptEndpoint,
+        url = endpoints.taxReceiptEndpoint,
         user = user,
         payload = buildJsonObject {
             val numericId = cleanId.toLongOrNull()
@@ -737,7 +739,7 @@ internal suspend fun UniBackendEngine.fetchTaxReceiptUrl(
     ) as? JsonObject ?: throw UniSdkException(UniSdkErrorCode.CONTENT_NOT_AVAILABLE)
 
     val url = data.firstString("url")?.trim()
-    if (!isTrustedBackendDocumentUrl(url)) {
+    if (!endpoints.isTrustedBackendDocumentUrl(url)) {
         throw UniSdkException(UniSdkErrorCode.CONTENT_NOT_AVAILABLE)
     }
     return url!!
@@ -754,7 +756,7 @@ internal suspend fun UniBackendEngine.fetchMoodleCourses(
     val cleanUnit = unitCode?.trim()?.takeIf(String::isNotBlank)
 
     val data = postV1Data(
-        url = ApiConfig.moodleCourseEndpoint,
+        url = endpoints.moodleCourseEndpoint,
         user = user,
         payload = buildJsonObject {
             put("code", cleanCode)
@@ -785,7 +787,7 @@ internal suspend fun UniBackendEngine.fetchMoodleCourses(
     }
 
     val searchUrl = data.firstString("searchUrl")?.trim()?.takeIf(::isSafeWebUrl)
-        ?: "https://learn.unimol.it/course/search.php?search=${encodeQueryValue(cleanCode)}"
+        ?: "${endpoints.moodleBase}/course/search.php?search=${encodeQueryValue(cleanCode)}"
 
     return MoodleCourseLookup(
         courses = courses,

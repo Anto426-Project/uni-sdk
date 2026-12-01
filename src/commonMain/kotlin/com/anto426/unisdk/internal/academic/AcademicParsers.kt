@@ -1,6 +1,5 @@
 package com.anto426.unisdk.internal.academic
 
-import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.extractObjects
 import com.anto426.unisdk.internal.network.extractObjectsDeep
@@ -20,7 +19,7 @@ internal suspend fun UniBackendEngine.extractCfuTarget(user: BackendUser): Int? 
     val cdsId = user.cdsId ?: return null
     val cfuJson =
         getAcademicJson(
-            endpointTemplate = ApiConfig.courseCreditRequirementsEndpoint,
+            endpointTemplate = endpoints.courseCreditRequirementsEndpoint,
             user = user,
             pathParams = mapOf("cdsId" to cdsId),
         )
@@ -72,7 +71,7 @@ private suspend fun UniBackendEngine.loadCompleteStudyPlanActivities(
     val stuId = user.stuId ?: return null
     val plansJson =
         getAcademicJson(
-            endpointTemplate = ApiConfig.studyPlanMetadataEndpoint,
+            endpointTemplate = endpoints.studyPlanMetadataEndpoint,
             user = user,
             pathParams = mapOf("stuId" to stuId),
         )
@@ -80,7 +79,7 @@ private suspend fun UniBackendEngine.loadCompleteStudyPlanActivities(
     val pianoId = selectedPlan.firstString("id", "pianoId") ?: return null
     val fullPlanJson =
         getAcademicJson(
-            endpointTemplate = ApiConfig.completeStudyPlanEndpoint,
+            endpointTemplate = endpoints.completeStudyPlanEndpoint,
             user = user,
             pathParams =
                 mapOf(

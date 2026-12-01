@@ -1,6 +1,5 @@
 package com.anto426.unisdk.internal.content
 
-import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.extractObjectsDeep
 import com.anto426.unisdk.internal.network.firstString
@@ -21,7 +20,7 @@ internal suspend fun UniBackendEngine.fetchUniversityContacts(
     user: BackendUser,
 ): List<UniversityContact> {
     val data = postV1Data(
-        url = ApiConfig.contactsEndpoint,
+        url = endpoints.contactsEndpoint,
         user = user,
     )
     return parseUniversityContacts(data)
@@ -93,7 +92,7 @@ internal suspend fun UniBackendEngine.fetchUniversityNews(
     user: BackendUser,
 ): List<UniversityNews> {
     val data = postV1Data(
-        url = ApiConfig.newsEndpoint,
+        url = endpoints.newsEndpoint,
         user = user,
     )
     return parseUniversityNews(data)
@@ -137,10 +136,7 @@ internal fun UniBackendEngine.parseUniversityNews(
     }.distinctBy { listOf(it.id, it.title, it.publishedAt).joinToString("|") }
 }
 
-private const val NEWS_UPLOADS_BASE_URL = "https://apistrapi.unimol.it/uploads/"
-private const val NEWS_SITE_BASE_URL = "https://www3.unimol.it/"
-
-private fun resolveNewsAttachmentUrl(raw: String?): String? {
+private fun UniBackendEngine.resolveNewsAttachmentUrl(raw: String?): String? {
     val decoded = raw?.let(::decodeHtmlEntities)?.trim()?.takeIf { it.isNotBlank() } ?: return null
     if (decoded.startsWith("data:", ignoreCase = true) || decoded.startsWith("javascript:", ignoreCase = true)) {
         return null
@@ -149,14 +145,14 @@ private fun resolveNewsAttachmentUrl(raw: String?): String? {
     val resolved = when {
         value.startsWith("//") -> "https:$value"
         value.startsWith("/uploads/", ignoreCase = true) ->
-            NEWS_UPLOADS_BASE_URL + value.removePrefix("/uploads/").removePrefix("/UPLOADS/")
+            endpoints.newsUploadsBase + value.removePrefix("/uploads/").removePrefix("/UPLOADS/")
         value.startsWith("uploads/", ignoreCase = true) ->
-            NEWS_UPLOADS_BASE_URL + value.removePrefix("uploads/").removePrefix("UPLOADS/")
+            endpoints.newsUploadsBase + value.removePrefix("uploads/").removePrefix("UPLOADS/")
         value.startsWith("/") ->
-            NEWS_SITE_BASE_URL + value.removePrefix("/")
+            endpoints.newsSiteBase + value.removePrefix("/")
         value.startsWith("http://", ignoreCase = true) -> {
             val host = value.removePrefix("http://").removePrefix("HTTP://").substringBefore('/').lowercase()
-            if (host == "unimol.it" || host.endsWith(".unimol.it")) {
+            if (endpoints.matchesTrustedDomain(host)) {
                 "https://" + value.substring(7)
             } else {
                 value
@@ -170,7 +166,7 @@ private fun resolveNewsAttachmentUrl(raw: String?): String? {
 private val RELATIVE_UPLOAD_HREF_REGEX =
     Regex("""\bhref\s*=\s*["'](/uploads/[^"'\s>]+)["']""", RegexOption.IGNORE_CASE)
 
-private fun extractFirstRelativeUploadUrl(html: String?): String? {
+private fun UniBackendEngine.extractFirstRelativeUploadUrl(html: String?): String? {
     if (html.isNullOrBlank()) return null
     val match = RELATIVE_UPLOAD_HREF_REGEX
         .find(html)
@@ -284,7 +280,7 @@ private val htmlAnyTagRegex = Regex("<[^>]+>")
 private val tripleNewlineRegex = Regex("""\n{3,}""")
 private val htmlEntityRegex = Regex("""&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);""")
 
-private fun normalizePlainNewsTitle(raw: String?): String? {
+private fun UniBackendEngine.normalizePlainNewsTitle(raw: String?): String? {
     val precleaned = raw?.replace(softHyphenWrappedLineRegex, "")
     val markdown = normalizeNewsRichText(precleaned) ?: return null
     return markdown
@@ -299,7 +295,7 @@ private fun normalizePlainNewsTitle(raw: String?): String? {
         .takeIf { it.isNotBlank() }
 }
 
-private fun normalizeNewsRichText(raw: String?): String? {
+private fun UniBackendEngine.normalizeNewsRichText(raw: String?): String? {
     val input = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
     var text =
         input

@@ -3,10 +3,8 @@ package com.anto426.unisdk.internal.content
 import com.anto426.unisdk.errors.UniSdkArgumentException
 import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.errors.UniSdkException
-import com.anto426.unisdk.internal.engine.ApiConfig
-import com.anto426.unisdk.internal.engine.Res
+import com.anto426.unisdk.internal.engine.BackendMessages
 import com.anto426.unisdk.internal.engine.UniBackendEngine
-import com.anto426.unisdk.internal.engine.backendString
 import com.anto426.unisdk.internal.network.backendFailure
 import com.anto426.unisdk.internal.network.extractObjects
 import com.anto426.unisdk.internal.network.firstBoolean
@@ -143,7 +141,7 @@ internal suspend fun UniBackendEngine.submitAttendanceRegistration(
 ): String {
     val activeToken = resolveActiveToken(user)
     val code = qrCode.trim().takeIf { it.isNotBlank() }
-        ?: throw UniSdkArgumentException(backendString(Res.string.backend_attendance_qr_required))
+        ?: throw UniSdkArgumentException(UniSdkErrorCode.ATTENDANCE_QR_REQUIRED)
 
     val qrGeo = parseQrCoordinates(code)
     val locationValidation = qrGeo?.let {
@@ -164,10 +162,10 @@ internal suspend fun UniBackendEngine.submitAttendanceRegistration(
     )
 
     if (qrGeo != null && locationValidation.shouldBlock) {
-        throw UniSdkArgumentException(backendString(Res.string.backend_attendance_location_too_far))
+        throw UniSdkArgumentException(UniSdkErrorCode.ATTENDANCE_LOCATION_TOO_FAR)
     }
 
-    // UniMol 4.0.0 `/api/v1/presenze/registraPresenza` sends Bearer header +
+    // `/api/v1/presenze/registraPresenza` sends Bearer header +
     // `{ code, hash, locationVerified, posizione?: { latitude, longitude, accuracy } }`.
     val hashPayload = "${todayIsoDate()}-$activeToken"
     val payload = buildJsonObject {
@@ -183,7 +181,7 @@ internal suspend fun UniBackendEngine.submitAttendanceRegistration(
         }
     }
 
-    val response = postV1Raw(ApiConfig.registerAttendanceEndpoint, user, payload)
+    val response = postV1Raw(endpoints.registerAttendanceEndpoint, user, payload)
     response.backendFailure(UniSdkErrorCode.ATTENDANCE_REGISTER_FAILED)?.let { failure ->
         throw failure
     }
@@ -197,7 +195,7 @@ internal suspend fun UniBackendEngine.submitAttendanceRegistration(
     }
 
     return (dataObj ?: root)?.firstString("messaggio", "message")?.takeIf { it.isNotBlank() }
-        ?: backendString(Res.string.backend_attendance_register_success)
+        ?: BackendMessages.ATTENDANCE_REGISTER_SUCCESS
 }
 
 internal suspend fun UniBackendEngine.fetchAttendanceHistory(
@@ -265,14 +263,14 @@ internal fun UniBackendEngine.parseAttendanceHistory(
 
 internal suspend fun UniBackendEngine.loadAttendancePayload(user: BackendUser): JsonElement? {
     val attendanceResponse = optionalRemoteValue {
-        postV1Raw(ApiConfig.attendanceEndpoint, user).also { response ->
+        postV1Raw(endpoints.attendanceEndpoint, user).also { response ->
             val failure = response.backendFailure(UniSdkErrorCode.REMOTE_REQUEST_FAILED)
             if (failure?.errorCode in setOf(UniSdkErrorCode.SESSION_INVALID, UniSdkErrorCode.PASSWORD_INVALID)) {
                 throw failure!!
             }
         }
     }
-    val locationResponse = optionalRemoteValue { postV1Raw(ApiConfig.locationEndpoint, user) }
+    val locationResponse = optionalRemoteValue { postV1Raw(endpoints.locationEndpoint, user) }
 
     if (attendanceResponse == null && locationResponse == null) return null
 

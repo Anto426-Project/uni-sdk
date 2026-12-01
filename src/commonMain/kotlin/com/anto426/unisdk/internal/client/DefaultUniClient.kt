@@ -13,7 +13,6 @@ import com.anto426.unisdk.api.ProfileApi
 import com.anto426.unisdk.api.SurveysApi
 import com.anto426.unisdk.api.TaxesApi
 import com.anto426.unisdk.api.TransportApi
-import com.anto426.unisdk.api.UpdatesApi
 import com.anto426.unisdk.errors.sdkCall
 import com.anto426.unisdk.internal.academic.fetchCareer
 import com.anto426.unisdk.internal.academic.fetchCourseSyllabus
@@ -70,8 +69,6 @@ import com.anto426.unisdk.internal.transport.submitTransportApplicationV1
 import com.anto426.unisdk.internal.transport.submitTransportBookingDeletionV1
 import com.anto426.unisdk.internal.transport.submitTransportBookingV1
 import com.anto426.unisdk.internal.transport.submitTransportTripsBookingV1
-import com.anto426.unisdk.internal.update.fetchAppUpdateInfo
-import com.anto426.unisdk.model.AppUpdateInfo
 import com.anto426.unisdk.model.AttendanceRecord
 import com.anto426.unisdk.model.Career
 import com.anto426.unisdk.model.ConnectedDevice
@@ -124,9 +121,15 @@ internal class DefaultUniClient(
         client = config.httpClient ?: createDefaultBackendHttpClient(),
         registrationAttestationProvider = config.attestationProvider,
         onSessionTicketUpdated = config.onSessionTicketUpdated,
+        clientInfo = config.clientInfo,
+        pushTokenProvider = config.pushTokenProvider,
+        endpointsConfig = config.endpoints,
+        debugLogging = config.debugLogging,
     )
     private val libraryClient: SebinaLibraryClient = SebinaLibraryClient(
         clientFactory = config.libraryHttpClientFactory ?: ::createLibraryHttpClient,
+        libraryBase = config.endpoints.libraryBase,
+        loginTimeoutMillis = config.endpoints.libraryLoginTimeoutMillis,
     )
 
     override val auth: AuthApi = AuthApiImpl(engine, ownsHttpClient)
@@ -140,7 +143,6 @@ internal class DefaultUniClient(
     override val professor: ProfessorApi = ProfessorApiImpl(engine)
     override val transport: TransportApi = TransportApiImpl(engine)
     override val library: LibraryApi = libraryClient
-    override val updates: UpdatesApi = UpdatesApiImpl(engine)
 
     override suspend fun close() {
         sdkCall {
@@ -163,12 +165,20 @@ private class AuthApiImpl(
                 client = createDefaultBackendHttpClient(),
                 registrationAttestationProvider = engine.registrationAttestationProvider,
                 ownsClient = true,
+                clientInfo = engine.clientInfo,
+                pushTokenProvider = engine.pushTokenProvider,
+                endpointsConfig = engine.endpoints.config,
+                debugLogging = engine.debugLogging,
             )
         } else {
             UniBackendEngine(
                 client = engine.client,
                 registrationAttestationProvider = engine.registrationAttestationProvider,
                 ownsClient = false,
+                clientInfo = engine.clientInfo,
+                pushTokenProvider = engine.pushTokenProvider,
+                endpointsConfig = engine.endpoints.config,
+                debugLogging = engine.debugLogging,
             )
         }
 
@@ -701,18 +711,6 @@ private class TransportApiImpl(private val engine: UniBackendEngine) : Transport
         val resolved = engine.resolveSession(session, credentials)
         resolved.engine.setTransportSeatAlertV1(resolved.user, routeCode, date, direction, active)
     }
-}
-
-private class UpdatesApiImpl(private val engine: UniBackendEngine) : UpdatesApi {
-    override suspend fun loadAppUpdateInfo(
-        currentVersion: String?,
-        currentVersionCode: Int?,
-        preferredUpdateChannel: String?,
-    ): AppUpdateInfo? = engine.fetchAppUpdateInfo(
-        currentVersion = currentVersion,
-        currentVersionCode = currentVersionCode,
-        preferredUpdateChannel = preferredUpdateChannel,
-    )
 }
 
 private fun BackendUser.toPublicProfile(): UniUserProfile =

@@ -4,7 +4,6 @@ import com.anto426.unisdk.session.RegistrationAttestation
 import com.anto426.unisdk.session.RegistrationAttestationRequest
 import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.errors.UniSdkException
-import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.postV1Public
 import com.anto426.unisdk.internal.network.requireBackendSuccess
@@ -23,7 +22,7 @@ internal suspend fun UniBackendEngine.prepareRegistrationPayload(
     purpose: String = "registration",
 ): JsonObject {
     val response = postV1Public(
-        ApiConfig.registrationChallengeEndpoint,
+        endpoints.registrationChallengeEndpoint,
         buildJsonObject { put("purpose", purpose) },
     )
     response.requireBackendSuccess(

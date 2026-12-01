@@ -12,15 +12,16 @@ internal data class PushNotificationTokenSyncAttempt(
     val payload: JsonObject,
 )
 
-/** UniMol 4.0.0 pushes the FCM token exclusively to `/api/v1/sessione/aggiornaTokenNotifiche` with Bearer auth. */
+/** Pushes the notification token to `/api/v1/sessione/aggiornaTokenNotifiche` with Bearer auth. */
 internal fun buildPushNotificationTokenSyncAttempts(
     notificationsToken: String,
+    endpoint: String = ApiConfig.updateNotificationsTokenEndpoint,
 ): List<PushNotificationTokenSyncAttempt> {
     val cleanedNotificationsToken = notificationsToken.trim()
     return listOf(
         PushNotificationTokenSyncAttempt(
-            endpoint = ApiConfig.updateNotificationsTokenEndpoint,
-            endpointLabel = "app.unimol v1 aggiornaTokenNotifiche",
+            endpoint = endpoint,
+            endpointLabel = "v1 aggiornaTokenNotifiche",
             payloadLabel = "tokenNotifiche",
             payload = buildJsonObject {
                 put("tokenNotifiche", cleanedNotificationsToken)

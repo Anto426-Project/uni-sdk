@@ -2,12 +2,11 @@ package com.anto426.unisdk.internal.profile
 
 import com.anto426.unisdk.UniClient
 import com.anto426.unisdk.UniClientConfig
+import com.anto426.unisdk.UniClientInfo
 import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.session.BackendUser
 import com.anto426.unisdk.internal.session.UniSessionTicketCodec
-import com.anto426.unisdk.platform.AppInfo
-import com.anto426.unisdk.platform.AppInfoProvider
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -149,34 +148,51 @@ class ConnectedDeviceProtocolTest {
     }
 
     @Test
-    fun updateDeviceInfoReportsUniAppVersionAndScopesUuidByApplicationId() = runTest {
-        val previousInfo = AppInfoProvider.current
+    fun updateDeviceInfoReportsConfiguredClientVersionPushTokenAndScopesUuidByApplicationId() = runTest {
         val capturedPayloads = mutableListOf<JsonObject>()
+        val capturedPushTokens = mutableListOf<String>()
         val client = HttpClient(MockEngine { request ->
-            if (request.url.encodedPath == "/api/v1/sessione/aggiornaDeviceInfo") {
-                capturedPayloads += Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+            when (request.url.encodedPath) {
+                "/api/v1/sessione/aggiornaDeviceInfo" ->
+                    capturedPayloads += Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                "/api/v1/sessione/aggiornaTokenNotifiche" ->
+                    capturedPushTokens += Json.parseToJsonElement((request.body as TextContent).text)
+                        .jsonObject["tokenNotifiche"]?.jsonPrimitive?.content.orEmpty()
             }
             respond("""{"data":{"ok":true}}""", HttpStatusCode.OK, headers)
         })
         try {
-            AppInfoProvider.initialize(
-                AppInfo(versionName = "2.2.2", applicationId = "com.anto426.uniapp", isDebuggable = false),
-            )
-            UniBackendEngine(client).updateDeviceInfoIfNeeded(user)
+            UniBackendEngine(
+                client = client,
+                clientInfo = UniClientInfo(
+                    name = "ClientA",
+                    version = "2.2.2",
+                    applicationId = "com.example.clienta",
+                    deviceNamespace = "clienta",
+                ),
+                pushTokenProvider = { "fcm-token-123" },
+            ).updateDeviceInfoIfNeeded(user)
 
-            AppInfoProvider.initialize(
-                AppInfo(versionName = "2.2.2-debug", applicationId = "com.anto426.uniapp.debug", isDebuggable = true),
-            )
-            UniBackendEngine(client).updateDeviceInfoIfNeeded(user)
+            UniBackendEngine(
+                client = client,
+                clientInfo = UniClientInfo(
+                    name = "ClientA",
+                    version = "2.2.2-debug",
+                    applicationId = "com.example.clienta.debug",
+                    deviceNamespace = "clienta",
+                ),
+            ).updateDeviceInfoIfNeeded(user)
 
             assertEquals(2, capturedPayloads.size)
-            assertEquals("UniApp 2.2.2", capturedPayloads[0]["appVersion"]?.jsonPrimitive?.content)
-            assertEquals("UniApp 2.2.2-debug", capturedPayloads[1]["appVersion"]?.jsonPrimitive?.content)
+            assertEquals("ClientA 2.2.2", capturedPayloads[0]["appVersion"]?.jsonPrimitive?.content)
+            assertEquals("fcm-token-123", capturedPayloads[0]["tokenNotifiche"]?.jsonPrimitive?.content)
+            assertEquals(listOf("fcm-token-123"), capturedPushTokens)
+            assertEquals("ClientA 2.2.2-debug", capturedPayloads[1]["appVersion"]?.jsonPrimitive?.content)
+            assertEquals("virtual", capturedPayloads[1]["tokenNotifiche"]?.jsonPrimitive?.content)
             val releaseUuid = capturedPayloads[0]["uuid"]?.jsonPrimitive?.content
             val debugUuid = capturedPayloads[1]["uuid"]?.jsonPrimitive?.content
             assertNotEquals(releaseUuid, debugUuid)
         } finally {
-            AppInfoProvider.initialize(previousInfo)
             client.close()
         }
     }

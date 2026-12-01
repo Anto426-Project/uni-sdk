@@ -1,5 +1,7 @@
 package com.anto426.unisdk.internal.engine
 
+import com.anto426.unisdk.UniClientInfo
+import com.anto426.unisdk.UniEndpoints
 import com.anto426.unisdk.internal.network.createDefaultBackendHttpClient
 import com.anto426.unisdk.internal.session.BackendUser
 import com.anto426.unisdk.internal.session.ResolvedUniSession
@@ -19,7 +21,13 @@ internal class UniBackendEngine(
     internal val registrationAttestationProvider: RegistrationAttestationProvider? = null,
     private val ownsClient: Boolean = false,
     onSessionTicketUpdated: (suspend (UniSession, UniSessionTicket) -> Unit)? = null,
+    internal val clientInfo: UniClientInfo = UniClientInfo(),
+    internal val pushTokenProvider: (() -> String?)? = null,
+    endpointsConfig: UniEndpoints = UniEndpoints(),
+    internal val debugLogging: Boolean = false,
 ) {
+    internal val endpoints: ResolvedEndpoints = ResolvedEndpoints(endpointsConfig)
+
     internal data class HttpJsonResponse(
         val statusCode: Int,
         val payload: JsonElement?,
@@ -68,6 +76,9 @@ internal class UniBackendEngine(
     internal val deviceInfoSyncMutex = Mutex()
     internal var lastDeviceInfoSyncAttemptEpochMillis: Long = 0L
     internal var lastDeviceInfoSyncToken: String? = null
+
+    internal fun currentPushToken(): String? =
+        pushTokenProvider?.invoke()?.trim()?.takeIf { it.isNotBlank() }
 
     internal suspend fun registerSession(
         user: BackendUser,

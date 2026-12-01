@@ -1,6 +1,5 @@
 package com.anto426.unisdk.internal.academic
 
-import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.arrayOrNull
 import com.anto426.unisdk.internal.network.extractObjects
@@ -115,7 +114,7 @@ internal suspend fun UniBackendEngine.loadCourseProfessorNames(
         val linesPayload =
             optionalRemoteValue {
                 getAcademicJson(
-                    endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
+                    endpointTemplate = endpoints.academicRecordLinesEndpoint,
                     user = user,
                     pathParams = mapOf("matId" to matId),
                 )
@@ -225,7 +224,7 @@ private suspend fun UniBackendEngine.fetchProfessorNamesForCourseContext(
             optionalRemoteValue {
                 getAcademicJson(
                     endpointTemplate =
-                        ApiConfig.courseTeachingStaffEndpoint,
+                        endpoints.courseTeachingStaffEndpoint,
                     user = user,
                     pathParams =
                         mapOf(

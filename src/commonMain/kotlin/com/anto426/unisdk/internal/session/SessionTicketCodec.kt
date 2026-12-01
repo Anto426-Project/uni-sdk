@@ -1,7 +1,7 @@
 package com.anto426.unisdk.internal.session
 
 import com.anto426.unisdk.errors.UniSdkErrorCode
-import com.anto426.unisdk.platform.currentEpochMillis
+import com.anto426.unisdk.internal.platform.currentEpochMillis
 import com.anto426.unisdk.session.InvalidUniSessionTicketException
 import com.anto426.unisdk.session.UniSessionTicket
 import kotlinx.serialization.Serializable

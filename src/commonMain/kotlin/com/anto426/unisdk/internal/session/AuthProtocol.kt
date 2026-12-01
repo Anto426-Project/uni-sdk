@@ -11,7 +11,7 @@ import com.anto426.unisdk.internal.profile.updateDeviceInfoIfNeeded
 import com.anto426.unisdk.model.CareerType
 import com.anto426.unisdk.model.LoginCareerOption
 import com.anto426.unisdk.model.buildCareerSessionKey
-import com.anto426.unisdk.platform.currentEpochMillis
+import com.anto426.unisdk.internal.platform.currentEpochMillis
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

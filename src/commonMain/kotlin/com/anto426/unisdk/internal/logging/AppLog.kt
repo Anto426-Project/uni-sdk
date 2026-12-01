@@ -1,16 +1,19 @@
 package com.anto426.unisdk.internal.logging
 
-import com.anto426.unisdk.platform.currentEpochMillis
+import com.anto426.unisdk.internal.platform.currentEpochMillis
 
 internal object AppLog {
     private const val PREFIX = "UNISDK"
     private val sensitiveKeyParts =
         listOf("authorization", "cookie", "credential", "password", "secret", "session", "sid", "token")
 
-    var debugEnabled: Boolean = false
-
-    fun d(tag: String, message: String, data: Map<String, Any?> = emptyMap()) {
-        if (!debugEnabled) {
+    fun d(
+        tag: String,
+        message: String,
+        data: Map<String, Any?> = emptyMap(),
+        enabled: Boolean = false,
+    ) {
+        if (!enabled) {
             return
         }
         print(level = "D", tag = tag, message = message, data = data)

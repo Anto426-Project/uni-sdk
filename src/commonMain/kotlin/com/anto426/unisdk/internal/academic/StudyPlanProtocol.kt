@@ -2,7 +2,6 @@ package com.anto426.unisdk.internal.academic
 
 import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.errors.UniSdkFailure
-import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.extractObjects
 import com.anto426.unisdk.internal.network.firstBoolean
@@ -35,7 +34,7 @@ internal suspend fun UniBackendEngine.loadStudyPlanSummaryPayload(
             ?.let { matId ->
                 try {
                     getAcademicJson(
-                        endpointTemplate = ApiConfig.academicRecordLinesEndpoint,
+                        endpointTemplate = endpoints.academicRecordLinesEndpoint,
                         user = user,
                         pathParams = mapOf("matId" to matId),
                     ).also { librettoLoaded = true }
@@ -64,7 +63,7 @@ internal suspend fun UniBackendEngine.loadStudyPlanSummaryPayload(
     val plansPayload =
         try {
             getAcademicJson(
-                endpointTemplate = ApiConfig.studyPlanMetadataEndpoint,
+                endpointTemplate = endpoints.studyPlanMetadataEndpoint,
                 user = user,
                 pathParams = mapOf("stuId" to stuId),
             )
@@ -106,7 +105,7 @@ internal suspend fun UniBackendEngine.loadStudyPlanSummaryPayload(
     val planPayload =
         loadOptionalAcademicFeature(
             user = user,
-            endpointTemplate = ApiConfig.completeStudyPlanEndpoint,
+            endpointTemplate = endpoints.completeStudyPlanEndpoint,
             pathParams =
                 mapOf(
                     "stuId" to stuId,

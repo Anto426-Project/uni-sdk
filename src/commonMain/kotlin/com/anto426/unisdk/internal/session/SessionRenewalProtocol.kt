@@ -2,14 +2,13 @@ package com.anto426.unisdk.internal.session
 
 import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.errors.UniSdkException
-import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.logging.AppLog
 import com.anto426.unisdk.internal.network.backendFailure
 import com.anto426.unisdk.internal.network.firstString
 import com.anto426.unisdk.internal.network.isAppUpdateRequired
 import com.anto426.unisdk.internal.network.postV1Public
-import com.anto426.unisdk.platform.currentEpochMillis
+import com.anto426.unisdk.internal.platform.currentEpochMillis
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -91,7 +90,7 @@ internal suspend fun UniBackendEngine.renewSessionToken(
         ?: throw UniSdkException(UniSdkErrorCode.PASSWORD_INVALID)
 
     val response = postV1Public(
-        url = ApiConfig.renewSessionEndpoint,
+        url = endpoints.renewSessionEndpoint,
         payload = buildJsonObject {
             put("token", expiredToken)
             put("pass", password)

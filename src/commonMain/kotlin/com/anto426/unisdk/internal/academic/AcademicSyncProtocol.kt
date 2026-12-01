@@ -2,7 +2,6 @@ package com.anto426.unisdk.internal.academic
 
 import com.anto426.unisdk.errors.UniSdkArgumentException
 import com.anto426.unisdk.errors.UniSdkErrorCode
-import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.postV1Data
 import com.anto426.unisdk.internal.session.BackendUser
@@ -11,7 +10,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * Routes academic requests directly to UniMol 4.0.0 `/api/v1/carriera` and `/api/v1/esami`
+ * Routes academic requests directly to `/api/v1/carriera` and `/api/v1/esami`
  * endpoints with Bearer authentication and strict per-endpoint parameter allow-listing.
  */
 internal suspend fun UniBackendEngine.getAcademicJson(
@@ -21,19 +20,19 @@ internal suspend fun UniBackendEngine.getAcademicJson(
     queryParams: Map<String, String?> = emptyMap(),
 ): JsonElement {
     val spec = when (endpointTemplate) {
-        ApiConfig.examRoundsEndpoint -> AcademicEndpointSpec(setOf("matId"), setOf("q"))
-        ApiConfig.bookedExamReservationsEndpoint -> AcademicEndpointSpec(setOf("matId"))
-        ApiConfig.taxesEndpoint -> AcademicEndpointSpec(setOf("persId"))
-        ApiConfig.gradeAveragesEndpoint -> AcademicEndpointSpec(setOf("matId"))
-        ApiConfig.academicRecordLinesEndpoint -> AcademicEndpointSpec(setOf("matId"))
-        ApiConfig.courseSyllabusEndpoint -> AcademicEndpointSpec(setOf("matId", "adsceId"))
-        ApiConfig.courseTeachingStaffEndpoint -> AcademicEndpointSpec(setOf("aaOffId", "cdsOffId", "adCod"))
-        ApiConfig.studyPlanMetadataEndpoint -> AcademicEndpointSpec(setOf("stuId"))
-        ApiConfig.completeStudyPlanEndpoint -> AcademicEndpointSpec(setOf("stuId", "pianoId"))
-        ApiConfig.courseCreditRequirementsEndpoint -> AcademicEndpointSpec(setOf("cdsId"))
-        ApiConfig.propaedeuticsEndpoint -> AcademicEndpointSpec(emptySet())
-        ApiConfig.examStatisticsEndpoint -> AcademicEndpointSpec(emptySet())
-        ApiConfig.surveyStatusEndpoint -> AcademicEndpointSpec(emptySet())
+        endpoints.examRoundsEndpoint -> AcademicEndpointSpec(setOf("matId"), setOf("q"))
+        endpoints.bookedExamReservationsEndpoint -> AcademicEndpointSpec(setOf("matId"))
+        endpoints.taxesEndpoint -> AcademicEndpointSpec(setOf("persId"))
+        endpoints.gradeAveragesEndpoint -> AcademicEndpointSpec(setOf("matId"))
+        endpoints.academicRecordLinesEndpoint -> AcademicEndpointSpec(setOf("matId"))
+        endpoints.courseSyllabusEndpoint -> AcademicEndpointSpec(setOf("matId", "adsceId"))
+        endpoints.courseTeachingStaffEndpoint -> AcademicEndpointSpec(setOf("aaOffId", "cdsOffId", "adCod"))
+        endpoints.studyPlanMetadataEndpoint -> AcademicEndpointSpec(setOf("stuId"))
+        endpoints.completeStudyPlanEndpoint -> AcademicEndpointSpec(setOf("stuId", "pianoId"))
+        endpoints.courseCreditRequirementsEndpoint -> AcademicEndpointSpec(setOf("cdsId"))
+        endpoints.propaedeuticsEndpoint -> AcademicEndpointSpec(emptySet())
+        endpoints.examStatisticsEndpoint -> AcademicEndpointSpec(emptySet())
+        endpoints.surveyStatusEndpoint -> AcademicEndpointSpec(emptySet())
         else -> throw UniSdkArgumentException(UniSdkErrorCode.INVALID_ARGUMENT)
     }
 
@@ -42,7 +41,7 @@ internal suspend fun UniBackendEngine.getAcademicJson(
         for (key in spec.required + spec.optional) {
             val value = values[key]?.takeIf { it.isNotBlank() }
                 ?: when {
-                    endpointTemplate == ApiConfig.examRoundsEndpoint && key == "q" -> "APPELLI_PRENOTABILI_E_FUTURI"
+                    endpointTemplate == endpoints.examRoundsEndpoint && key == "q" -> "APPELLI_PRENOTABILI_E_FUTURI"
                     else -> null
                 }
             if (value != null) {

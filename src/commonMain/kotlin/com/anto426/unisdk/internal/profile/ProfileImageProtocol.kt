@@ -26,7 +26,7 @@ internal suspend fun UniBackendEngine.loadProfileImageBySource(source: String): 
 
     val url = Url(normalized)
     require(url.protocol.name.equals("https", ignoreCase = true)) { UniSdkErrorCode.PROFILE_IMAGE_HTTPS_REQUIRED.value }
-    require(url.host.lowercase() in ALLOWED_PROFILE_IMAGE_HOSTS) { UniSdkErrorCode.PROFILE_IMAGE_HOST_UNTRUSTED.value }
+    require(url.host.lowercase() in endpoints.allowedProfileImageHosts) { UniSdkErrorCode.PROFILE_IMAGE_HOST_UNTRUSTED.value }
 
     val response = client.get(url)
     check(response.status.isSuccess()) { UniSdkErrorCode.PROFILE_IMAGE_REQUEST_FAILED.value }
@@ -42,9 +42,3 @@ private fun validateProfileImageSize(bytes: ByteArray) {
     require(bytes.isNotEmpty()) { UniSdkErrorCode.PROFILE_IMAGE_EMPTY.value }
     require(bytes.size <= MAX_PROFILE_IMAGE_BYTES) { UniSdkErrorCode.PROFILE_IMAGE_TOO_LARGE.value }
 }
-
-private val ALLOWED_PROFILE_IMAGE_HOSTS =
-    setOf(
-        "app.unimol.it",
-        "unimol.esse3.cineca.it",
-    )

@@ -1,15 +1,23 @@
 # UniSdk
 
-Pure Kotlin Multiplatform (KMP) SDK for UniMol 4.0.0 API v1 & Sebina Library communication.
+Pure Kotlin Multiplatform (KMP) SDK for university API v1 (Session Protocol v2) & Sebina OPAC library communication.
 
 ## Architettura e punti di accesso
 
-L'SDK espone un unico entry point modulare `UniClient` nel pacchetto radice `com.anto426.unisdk`:
+L'SDK espone un unico entry point modulare `UniClient` nel pacchetto radice `com.anto426.unisdk`, privo di stato globale mutabile:
 
 ```kotlin
 val client: UniClient = UniClient(
     UniClientConfig(
-        attestationProvider = myAttestationProvider, // opzionale
+        clientInfo = UniClientInfo(
+            name = "MyApp",
+            version = "1.0.0",
+            applicationId = "com.example.myapp",
+        ),
+        pushTokenProvider = { currentPushToken() },       // opzionale
+        attestationProvider = myAttestationProvider,      // opzionale
+        endpoints = UniEndpoints(),                       // opzionale, default produzione UniMol
+        debugLogging = false,                             // opzionale
     )
 )
 ```
@@ -19,7 +27,7 @@ I domini sono separati in interfacce dedicate (`com.anto426.unisdk.api`):
 | Proprietà `UniClient` | Interfaccia | Responsabilità |
 |---|---|---|
 | `client.auth` | `AuthApi` | Login, selezione carriera, resume/validazione/revoca/export ticket sessione |
-| `client.career` | `CareerApi` | Libretto, medie, piano di studi, syllabus |
+| `client.career` | `CareerApi` | Libretto, medie, piano di studi, syllabus, statistiche esami, corsi Moodle |
 | `client.exams` | `ExamsApi` | Appelli disponibili, prenotazioni, iscrizione e cancellazione |
 | `client.taxes` | `TaxesApi` | Situazione tasse, dettaglio fattura/PagoPA, quietanza PDF |
 | `client.surveys` | `SurveysApi` | Questionari nativi v1 (elenco, pagine, invio) |
@@ -29,30 +37,25 @@ I domini sono separati in interfacce dedicate (`com.anto426.unisdk.api`):
 | `client.professor` | `ProfessorApi` | Dashboard docente, appelli, insegnamenti, tesisti, verbali |
 | `client.transport` | `TransportApi` | Trasporti nativi v1: navette, calendario posti, abbonamenti/PDF, domanda, avvisi e notifiche |
 | `client.library` | `LibraryApi` | Catalogo Sebina OPAC, prestiti e prenotazione risorse |
-| `client.updates` | `UpdatesApi` | Controllo versioni app |
 
 ### Struttura dei pacchetti pubblici
 
-- `com.anto426.unisdk` — `UniClient`, `UniClientConfig`, factory `UniClient(...)`
-- `com.anto426.unisdk.api` — Interfacce per dominio (`AuthApi`, `CareerApi`, `ExamsApi`, `TaxesApi`, `SurveysApi`, `ProfileApi`, `ContentApi`, `DocumentsApi`, `ProfessorApi`, `TransportApi`, `LibraryApi`, `UpdatesApi`)
+- `com.anto426.unisdk` — `UniClient`, `UniClientConfig`, `UniClientInfo`, `UniEndpoints`, factory `UniClient(...)`
+- `com.anto426.unisdk.api` — Interfacce per dominio (`AuthApi`, `CareerApi`, `ExamsApi`, `TaxesApi`, `SurveysApi`, `ProfileApi`, `ContentApi`, `DocumentsApi`, `ProfessorApi`, `TransportApi`, `LibraryApi`)
 - `com.anto426.unisdk.session` — `UniCredentials`, `UniSession`, `UniSessionTicket`, `UniUserProfile`, `UniCareerProfile`, `AuthenticationResult`, `SessionResumeResult`, `RegistrationAttestationProvider`, `LibrarySession`
 - `com.anto426.unisdk.model` — Modelli di dominio e utility pure (inclusi trasporti e biblioteca)
 - `com.anto426.unisdk.errors` — `UniSdkErrorCode`, `UniSdkFailure`, eccezioni tipizzate
-- `com.anto426.unisdk.platform` — `AppInfo`, `ProjectInfo`, `PlatformUtils`
 
-Login, gestione errori, routing accademico, questionari e trasporti seguono il protocollo ufficiale **UniMol 4.0.0** (`/api/v1`, Session Protocol v2, autenticazione Bearer con rinnovo automatico del token). Vedi [Backend protocol and migration decisions](docs/backend-protocol.md).
+Login, gestione errori, routing accademico, questionari e trasporti seguono il protocollo `/api/v1` (Session Protocol v2, autenticazione Bearer con rinnovo automatico del token). Vedi [Backend protocol and migration decisions](docs/backend-protocol.md) e [Library protocol](docs/library-protocol.md).
 
 ## Platforms
 - Android (JVM 21 / Min SDK 29)
 - iOS (Arm64, Simulator Arm64)
 
-Bug reports use public GitHub issue drafts via `ProjectInfo.bugReportUrl()`; the SDK does not upload reports or logs.
-
 ## Build indipendente e consumo dei binari
 
-Questo repository compila e pubblica lo SDK autonomamente; UniApp non include i suoi sorgenti.
+Questo repository compila e pubblica l'SDK autonomamente come libreria standalone.
 La toolchain usa il Gradle Wrapper del repository e richiede JDK 21, Kotlin 2.4.21 e AGP 9.5.1 (Android API 37).
-Ktor 3.6.1, Serialization 1.13.0, Coroutines 1.11.0 e Datetime 0.8.0 sono allineati al catalogo di UniApp.
 La versione Maven della pubblicazione è `2.0.<github.run_number>`, oppure il valore esplicito passato con `-PsdkVersion=<versione>`. Una Release già pubblicata non viene sovrascritta.
 
 Verifica locale e pubblicazione nel solo repository Maven di staging:
@@ -74,7 +77,7 @@ I trasporti usano l'endpoint nativo `POST /api/v1/trasporti/trasporti` attravers
 ## Codici di errore
 
 Tutti i codici pubblici sono dichiarati in [`UniSdkErrors.kt`](src/commonMain/kotlin/com/anto426/unisdk/errors/UniSdkErrors.kt).
-`UniSdkErrorCode.value` è un identificatore stabile, per esempio `UNI_AUTH_INVALID_CREDENTIALS`. I messaggi localizzati appartengono all'app.
+`UniSdkErrorCode.value` è un identificatore stabile, per esempio `UNI_AUTH_INVALID_CREDENTIALS`. I messaggi localizzati appartengono all'applicazione consumatrice.
 
 Le eccezioni implementano `UniSdkFailure` e mantengono i contratti di catch `IllegalStateException` / `IllegalArgumentException`. Il campo `errorCode` consente al chiamante di gestire gli errori senza interpretare frasi. `httpStatus` conserva lo stato HTTP quando disponibile; `cause` conserva la causa diagnostica. `uniSdkErrorCode()` riconosce anche i codici delle validazioni.
 

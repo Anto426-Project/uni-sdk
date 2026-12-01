@@ -1,10 +1,9 @@
 package com.anto426.unisdk.internal.profile
 
 import com.anto426.unisdk.errors.UniSdkArgumentException
-import com.anto426.unisdk.internal.engine.ApiConfig
-import com.anto426.unisdk.internal.engine.Res
+import com.anto426.unisdk.errors.UniSdkErrorCode
+import com.anto426.unisdk.internal.engine.BackendMessages
 import com.anto426.unisdk.internal.engine.UniBackendEngine
-import com.anto426.unisdk.internal.engine.backendString
 import com.anto426.unisdk.internal.logging.AppLog
 import com.anto426.unisdk.internal.network.extractObjects
 import com.anto426.unisdk.internal.network.extractObjectsDeep
@@ -13,14 +12,13 @@ import com.anto426.unisdk.internal.network.normalizeDateTime
 import com.anto426.unisdk.internal.network.optionalRemoteValue
 import com.anto426.unisdk.internal.network.parseDateTimeForSort
 import com.anto426.unisdk.internal.network.postV1Data
+import com.anto426.unisdk.internal.platform.currentDeviceModelName
+import com.anto426.unisdk.internal.platform.currentOsVersionLabel
 import com.anto426.unisdk.internal.session.BackendUser
 import com.anto426.unisdk.internal.session.resolvePhotoUrl
 import com.anto426.unisdk.model.CareerType
 import com.anto426.unisdk.model.ConnectedDevice
 import com.anto426.unisdk.model.StudentDetails
-import com.anto426.unisdk.platform.currentAppVersionName
-import com.anto426.unisdk.platform.currentDeviceModelName
-import com.anto426.unisdk.platform.currentOsVersionLabel
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
@@ -38,7 +36,7 @@ internal suspend fun UniBackendEngine.fetchStudentDetails(
     val professorBadgeQr = if (user.activeCareerType == CareerType.PROFESSOR) {
         val teacherUsername = user.username?.trim()?.takeIf { it.isNotBlank() }
             ?: user.cinecaUsername?.trim()?.takeIf { it.isNotBlank() }
-        teacherUsername?.let { "http://docenti.unimol.it/index.php?u=$it" }
+        teacherUsername?.let { "${endpoints.teacherBadgeBase}/index.php?u=$it" }
     } else {
         null
     }
@@ -65,7 +63,7 @@ internal suspend fun UniBackendEngine.fetchConnectedDevices(
     user: BackendUser,
 ): List<ConnectedDevice> {
     val payload = postV1Data(
-        url = ApiConfig.connectedDevicesEndpoint,
+        url = endpoints.connectedDevicesEndpoint,
         user = user,
     )
     val localToken = (activeTokenOverride ?: user.token)?.trim()?.takeIf { it.isNotBlank() }
@@ -152,7 +150,7 @@ internal suspend fun UniBackendEngine.fetchConnectedDevices(
             lastLogin = "-",
             model = localModel,
             osVersion = localOsVersion,
-            appVersion = currentAppVersionName().trim().takeIf { it.isNotBlank() },
+            appVersion = resolveReportedAppVersion().takeIf { it.isNotBlank() },
             platform = localPlatform,
             token = localToken,
             isCurrentDevice = true,
@@ -170,10 +168,10 @@ internal suspend fun UniBackendEngine.submitDeviceDisconnection(
     targetToken: String,
 ): String {
     val cleanedTargetToken = targetToken.trim().takeIf { it.isNotBlank() }
-        ?: throw UniSdkArgumentException(backendString(Res.string.backend_device_token_invalid))
+        ?: throw UniSdkArgumentException(UniSdkErrorCode.DEVICE_TOKEN_INVALID)
 
     performDeviceDisconnect(user = user, targetToken = cleanedTargetToken)
-    return backendString(Res.string.backend_device_disconnect_success)
+    return BackendMessages.DEVICE_DISCONNECT_SUCCESS
 }
 
 internal suspend fun UniBackendEngine.submitAllOtherDevicesDisconnection(
@@ -189,7 +187,7 @@ internal suspend fun UniBackendEngine.submitAllOtherDevicesDisconnection(
         .filter { token -> token != localToken }
 
     if (targetIds.isEmpty()) {
-        return backendString(Res.string.backend_device_disconnect_all_none)
+        return BackendMessages.DEVICE_DISCONNECT_ALL_NONE
     }
 
     var disconnectedCount = 0
@@ -199,8 +197,8 @@ internal suspend fun UniBackendEngine.submitAllOtherDevicesDisconnection(
     }
 
     return if (disconnectedCount == 1) {
-        backendString(Res.string.backend_device_disconnect_all_single)
+        BackendMessages.DEVICE_DISCONNECT_ALL_SINGLE
     } else {
-        backendString(Res.string.backend_device_disconnect_all_success, disconnectedCount)
+        BackendMessages.deviceDisconnectAllCount(disconnectedCount)
     }
 }

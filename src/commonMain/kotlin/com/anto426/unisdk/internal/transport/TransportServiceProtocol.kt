@@ -3,9 +3,6 @@ package com.anto426.unisdk.internal.transport
 import com.anto426.unisdk.errors.UniSdkArgumentException
 import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.errors.UniSdkException
-import com.anto426.unisdk.internal.content.isTrustedBackendDocumentUrl
-import com.anto426.unisdk.internal.content.isTrustedUniversityUrl
-import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.arrayOrNull
 import com.anto426.unisdk.internal.network.firstBoolean
@@ -60,7 +57,7 @@ internal suspend fun UniBackendEngine.fetchTransportDataV1(
     user: BackendUser,
 ): TransportData {
     val summary = postV1Data(
-        url = ApiConfig.transportEndpoint,
+        url = endpoints.transportEndpoint,
         user = user,
         payload = buildJsonObject { put("azione", "riepilogo") },
         fallbackError = UniSdkErrorCode.TRANSPORT_BOOKING_RESPONSE_INVALID,
@@ -133,7 +130,7 @@ internal fun UniBackendEngine.parseTransportSummaryV1(summary: JsonObject): Tran
         val title = item.firstString("titolo", "title")?.trim()?.takeIf(String::isNotBlank)
             ?: return@mapNotNull null
         val rawDate = item.firstString("data", "date")?.trim()
-        val url = item.firstString("url")?.trim()?.takeIf(::isTrustedUniversityUrl)
+        val url = item.firstString("url")?.trim()?.takeIf { endpoints.isTrustedUniversityUrl(it) }
         TransportNotice(
             title = title,
             date = rawDate?.let { normalizeDate(it) ?: it },
@@ -293,7 +290,7 @@ internal suspend fun UniBackendEngine.submitTransportTripsBookingV1(
     }
 
     val data = postV1Data(
-        url = ApiConfig.transportEndpoint,
+        url = endpoints.transportEndpoint,
         user = user,
         payload = payload,
         fallbackError = UniSdkErrorCode.TRANSPORT_BOOKING_UNSUCCESSFUL,
@@ -342,7 +339,7 @@ internal suspend fun UniBackendEngine.submitTransportBookingDeletionV1(
         ?: throw UniSdkArgumentException(UniSdkErrorCode.TRANSPORT_BOOKING_ID_INVALID)
 
     postV1Data(
-        url = ApiConfig.transportEndpoint,
+        url = endpoints.transportEndpoint,
         user = user,
         payload = buildJsonObject {
             put("azione", "cancella")
@@ -368,7 +365,7 @@ internal suspend fun UniBackendEngine.fetchTransportCalendarV1(
         ?: throw UniSdkArgumentException(UniSdkErrorCode.TRANSPORT_BOOKING_ROUTE_CODE_INVALID)
 
     val data = postV1Data(
-        url = ApiConfig.transportEndpoint,
+        url = endpoints.transportEndpoint,
         user = user,
         payload = buildJsonObject {
             put("azione", "calendario")
@@ -411,7 +408,7 @@ internal suspend fun UniBackendEngine.requestTransportSubscriptionV1(
         ?: throw UniSdkArgumentException(UniSdkErrorCode.TRANSPORT_BOOKING_ROUTE_CODE_INVALID)
 
     val data = postV1Data(
-        url = ApiConfig.transportEndpoint,
+        url = endpoints.transportEndpoint,
         user = user,
         payload = buildJsonObject {
             put("azione", "abbonamento")
@@ -433,7 +430,7 @@ internal suspend fun UniBackendEngine.fetchTransportSubscriptionPdfUrlV1(
         ?: throw UniSdkArgumentException(UniSdkErrorCode.TRANSPORT_BOOKING_ID_INVALID)
 
     val data = postV1Data(
-        url = ApiConfig.transportSubscriptionPdfEndpoint,
+        url = endpoints.transportSubscriptionPdfEndpoint,
         user = user,
         payload = buildJsonObject {
             val numericId = cleanId.toLongOrNull()
@@ -443,7 +440,7 @@ internal suspend fun UniBackendEngine.fetchTransportSubscriptionPdfUrlV1(
     ) as? JsonObject ?: throw UniSdkException(UniSdkErrorCode.CONTENT_NOT_AVAILABLE)
 
     val url = data.firstString("url")?.trim()
-    if (!isTrustedBackendDocumentUrl(url)) {
+    if (!endpoints.isTrustedBackendDocumentUrl(url)) {
         throw UniSdkException(UniSdkErrorCode.CONTENT_NOT_AVAILABLE)
     }
     return url!!
@@ -453,7 +450,7 @@ internal suspend fun UniBackendEngine.fetchTransportRequirementsV1(
     user: BackendUser,
 ): TransportRequirements {
     val data = postV1Data(
-        url = ApiConfig.transportEndpoint,
+        url = endpoints.transportEndpoint,
         user = user,
         payload = buildJsonObject { put("azione", "requisiti") },
         fallbackError = UniSdkErrorCode.TRANSPORT_BOOKING_RESPONSE_INVALID,
@@ -528,7 +525,7 @@ internal suspend fun UniBackendEngine.submitTransportApplicationV1(
     }
 
     val data = postV1Data(
-        url = ApiConfig.transportEndpoint,
+        url = endpoints.transportEndpoint,
         user = user,
         payload = payload,
         fallbackError = UniSdkErrorCode.TRANSPORT_BOOKING_UNSUCCESSFUL,
@@ -546,7 +543,7 @@ internal suspend fun UniBackendEngine.cancelTransportApplicationV1(
         ?: throw UniSdkArgumentException(UniSdkErrorCode.TRANSPORT_BOOKING_ID_INVALID)
 
     postV1Data(
-        url = ApiConfig.transportEndpoint,
+        url = endpoints.transportEndpoint,
         user = user,
         payload = buildJsonObject {
             put("azione", "annulla")
@@ -562,7 +559,7 @@ internal suspend fun UniBackendEngine.fetchTransportNotificationsV1(
     user: BackendUser,
 ): TransportNotificationsState {
     val data = postV1Data(
-        url = ApiConfig.transportEndpoint,
+        url = endpoints.transportEndpoint,
         user = user,
         payload = buildJsonObject {
             put("azione", "notifiche")
@@ -581,7 +578,7 @@ internal suspend fun UniBackendEngine.saveTransportNotificationPreferencesV1(
     preferences: TransportNotificationPreferences,
 ): TransportNotificationPreferences {
     val data = postV1Data(
-        url = ApiConfig.transportEndpoint,
+        url = endpoints.transportEndpoint,
         user = user,
         payload = buildJsonObject {
             put("azione", "notifiche")
@@ -617,7 +614,7 @@ internal suspend fun UniBackendEngine.setTransportSeatAlertV1(
     }
 
     val data = postV1Data(
-        url = ApiConfig.transportEndpoint,
+        url = endpoints.transportEndpoint,
         user = user,
         payload = buildJsonObject {
             put("azione", "notifica_posto")

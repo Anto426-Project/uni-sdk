@@ -15,8 +15,6 @@ import com.anto426.unisdk.model.UniversityDocument
 import com.anto426.unisdk.model.UniversityDocumentCategory
 import com.anto426.unisdk.model.UniversityDocumentPage
 import com.anto426.unisdk.model.UniversityDocumentSort
-import io.ktor.http.URLProtocol
-import io.ktor.http.Url
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -52,7 +50,7 @@ internal suspend fun UniBackendEngine.searchUniversityDocuments(
     }
 
     val data = postV1Data(
-        url = ApiConfig.documentsEndpoint,
+        url = endpoints.documentsEndpoint,
         user = user,
         payload = payload,
         fallbackError = UniSdkErrorCode.CONTENT_NOT_AVAILABLE,
@@ -83,8 +81,8 @@ internal fun UniBackendEngine.parseUniversityDocument(item: JsonObject): Univers
         val group = categoryObj.firstString("group")?.trim()?.takeIf(String::isNotBlank) ?: "other"
         UniversityDocumentCategory(name = name, group = group)
     }
-    val rawUrl = item.firstString("url")?.trim()?.takeIf(::isTrustedUniversityUrl)
-    val rawSourcePage = item.firstString("sourcePage", "source_page")?.trim()?.takeIf(::isTrustedUniversityUrl)
+    val rawUrl = item.firstString("url")?.trim()?.takeIf { endpoints.isTrustedUniversityUrl(it) }
+    val rawSourcePage = item.firstString("sourcePage", "source_page")?.trim()?.takeIf { endpoints.isTrustedUniversityUrl(it) }
     val rawDate = item.firstString("date", "data")?.trim()
 
     return UniversityDocument(
@@ -108,18 +106,8 @@ private fun parseStringList(array: JsonArray?): List<String> =
         (entry as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
     }.orEmpty()
 
-internal fun isTrustedUniversityUrl(raw: String?): Boolean {
-    val value = raw?.trim()?.takeIf(String::isNotBlank) ?: return false
-    val parsed = runCatching { Url(value) }.getOrNull() ?: return false
-    if (parsed.protocol != URLProtocol.HTTPS && parsed.protocol != URLProtocol.HTTP) return false
-    val host = parsed.host.lowercase()
-    return host == "unimol.it" || host.endsWith(".unimol.it")
-}
+internal fun isTrustedUniversityUrl(raw: String?): Boolean =
+    ApiConfig.defaultEndpoints.isTrustedUniversityUrl(raw)
 
-internal fun isTrustedBackendDocumentUrl(raw: String?): Boolean {
-    val value = raw?.trim()?.takeIf(String::isNotBlank) ?: return false
-    val parsed = runCatching { Url(value) }.getOrNull() ?: return false
-    if (parsed.protocol != URLProtocol.HTTPS) return false
-    val host = parsed.host.lowercase()
-    return host == "app.unimol.it" || host == "testapp.unimol.it" || host.endsWith(".unimol.it")
-}
+internal fun isTrustedBackendDocumentUrl(raw: String?): Boolean =
+    ApiConfig.defaultEndpoints.isTrustedBackendDocumentUrl(raw)

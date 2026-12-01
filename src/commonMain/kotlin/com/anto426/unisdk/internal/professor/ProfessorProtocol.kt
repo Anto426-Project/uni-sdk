@@ -1,7 +1,6 @@
 package com.anto426.unisdk.internal.professor
 
 import com.anto426.unisdk.errors.UniSdkErrorCode
-import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.internal.network.extractObjectsDeep
 import com.anto426.unisdk.internal.network.firstString
@@ -104,11 +103,11 @@ private suspend fun UniBackendEngine.loadProfessorSection(
     section: ProfessorSection,
 ): ProfessorSectionResult = try {
     val endpoint = when (section) {
-        ProfessorSection.TEACHINGS -> ApiConfig.teacherTeachingsEndpoint
-        ProfessorSection.EXAM_ROUNDS -> ApiConfig.teacherExamRoundsEndpoint
-        ProfessorSection.THESES -> ApiConfig.teacherThesisEndpoint
-        ProfessorSection.REPORTS -> ApiConfig.teacherReportsEndpoint
-        ProfessorSection.COURSES_OF_STUDY -> ApiConfig.teacherCoursesOfStudyEndpoint
+        ProfessorSection.TEACHINGS -> endpoints.teacherTeachingsEndpoint
+        ProfessorSection.EXAM_ROUNDS -> endpoints.teacherExamRoundsEndpoint
+        ProfessorSection.THESES -> endpoints.teacherThesisEndpoint
+        ProfessorSection.REPORTS -> endpoints.teacherReportsEndpoint
+        ProfessorSection.COURSES_OF_STUDY -> endpoints.teacherCoursesOfStudyEndpoint
     }
     val payload = if (section == ProfessorSection.REPORTS) {
         try {
@@ -172,7 +171,7 @@ private suspend fun UniBackendEngine.enrichProfessorExamRoundsPayload(
         }
         val detailData = optionalRemoteValue {
             postV1Data(
-                url = ApiConfig.examRoundDetailEndpoint,
+                url = endpoints.examRoundDetailEndpoint,
                 user = user,
                 payload = buildJsonObject {
                     putNumericOrString("id_docente", teacherId)

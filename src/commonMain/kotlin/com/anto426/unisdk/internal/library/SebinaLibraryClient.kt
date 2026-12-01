@@ -1,11 +1,11 @@
 package com.anto426.unisdk.internal.library
 
+import com.anto426.unisdk.UniEndpoints
 import com.anto426.unisdk.api.LibraryApi
 import com.anto426.unisdk.errors.UniSdkArgumentException
 import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.errors.UniSdkException
 import com.anto426.unisdk.errors.sdkCall
-import com.anto426.unisdk.internal.engine.ApiConfig
 import com.anto426.unisdk.model.LibraryBook
 import com.anto426.unisdk.model.LibraryBookAction
 import com.anto426.unisdk.model.LibraryBookMovement
@@ -56,8 +56,12 @@ import kotlin.random.Random
  * No background retries, persistence, JavaScript evaluation or logging of portal bodies.
  */
 internal class SebinaLibraryClient(
+    libraryBase: String = UniEndpoints.DEFAULT_LIBRARY_BASE,
+    private val loginTimeoutMillis: Long = UniEndpoints.DEFAULT_LIBRARY_LOGIN_TIMEOUT_MILLIS,
     private val clientFactory: () -> HttpClient = ::createLibraryHttpClient,
 ) : LibraryApi {
+    private val originBase: String = libraryBase.trimEnd('/')
+    private val originUrl: Url = Url(originBase)
     private class Connection(val client: HttpClient) {
         val lock = Mutex()
         var closed = false
@@ -90,7 +94,7 @@ internal class SebinaLibraryClient(
         lock.withLock { if (closed) throw UniSdkException(UniSdkErrorCode.LIBRARY_SESSION_INVALID) }
         val connection = Connection(clientFactory())
         try {
-            val landing = connection.request("$ORIGIN/SebinaOpac/.do?sysb=universita")
+            val landing = connection.request("$originBase/SebinaOpac/.do?sysb=universita")
             connection.context = extractContext(landing)
             if (credentials != null) connection.login(landing, credentials)
             val session = LibrarySession()
@@ -147,7 +151,7 @@ internal class SebinaLibraryClient(
             type = ContentType.Application.FormUrlEncoded,
             loginTimeout = true,
         )
-        val fresh = request("$ORIGIN/SebinaOpac/.do?sysb=universita")
+        val fresh = request("$originBase/SebinaOpac/.do?sysb=universita")
         context = extractContext(fresh)
         if (!Regex("SYPARAM\\.guest\\s*=\\s*false\\s*;").containsMatchIn(fresh)) {
             throw UniSdkException(UniSdkErrorCode.LIBRARY_LOGIN_UNVERIFIED)
@@ -421,7 +425,7 @@ internal class SebinaLibraryClient(
     ): JsonElement {
         val batchId = batch++
         val reply = request(
-            "$ORIGIN/SebinaOpac/dwr/call/plaincall/$service.$method.dwr",
+            "$originBase/SebinaOpac/dwr/call/plaincall/$service.$method.dwr",
             libraryDwrBody(service, method, args, batchId, scriptId),
             ContentType.Text.Plain,
             context.toString(),
@@ -444,13 +448,13 @@ internal class SebinaLibraryClient(
             var result: String? = null
             client.prepareRequest(next) {
                 method = if (post) HttpMethod.Post else HttpMethod.Get
-                header(HttpHeaders.Origin, ORIGIN)
-                header(HttpHeaders.Referrer, "$ORIGIN/SebinaOpac/.do?sysb=universita")
+                header(HttpHeaders.Origin, originBase)
+                header(HttpHeaders.Referrer, "$originBase/SebinaOpac/.do?sysb=universita")
                 if (jglo != null) header("jglo", jglo)
                 if (post && loginTimeout) {
                     timeout {
-                        requestTimeoutMillis = ApiConfig.libraryLoginTimeoutMillis
-                        socketTimeoutMillis = ApiConfig.libraryLoginTimeoutMillis
+                        requestTimeoutMillis = loginTimeoutMillis
+                        socketTimeoutMillis = loginTimeoutMillis
                     }
                 }
                 if (post) {
@@ -507,16 +511,11 @@ internal class SebinaLibraryClient(
 
     private fun trustedUrl(value: String): String {
         val url = Url(value)
-        val origin = Url(ApiConfig.libraryBase)
-        if (url.protocol != URLProtocol.HTTPS || url.host != origin.host || url.port != origin.port ||
+        if (url.protocol != URLProtocol.HTTPS || url.host != originUrl.host || url.port != originUrl.port ||
             !url.user.isNullOrEmpty() || !url.password.isNullOrEmpty()
         ) {
             throw UniSdkException(UniSdkErrorCode.LIBRARY_REQUEST_FAILED)
         }
         return url.toString()
-    }
-
-    private companion object {
-        const val ORIGIN = ApiConfig.libraryBase
     }
 }
