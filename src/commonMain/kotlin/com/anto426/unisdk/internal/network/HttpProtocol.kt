@@ -111,7 +111,7 @@ internal suspend fun UniBackendEngine.postV1Raw(
     // already rotated initialToken -> activeTokenOverride, the server responds 401 SESSION_INVALID
     // on initialToken. Retry once with the current renewed token instead of dropping the session.
     if (firstResponse.statusCode == 401 && isReplacedSessionToken(initialToken)) {
-        val currentToken = activeTokenOverride?.takeIf { it.isNotBlank() && it != initialToken }
+        val currentToken = tokenState.activeToken?.takeIf { it.isNotBlank() && it != initialToken }
         if (currentToken != null) {
             AppLog.i(
                 "ApiV1",
@@ -121,6 +121,9 @@ internal suspend fun UniBackendEngine.postV1Raw(
             val staleRetry = executeV1AuthenticatedPost(url, currentToken, cleanBody)
             if (staleRetry.isAppUpdateRequired()) {
                 throw UniSdkException(UniSdkErrorCode.APP_AVAILABILITY_UPDATE_REQUIRED, httpStatus = staleRetry.statusCode)
+            }
+            if (staleRetry.isTokenExpired()) {
+                throw UniSdkException(UniSdkErrorCode.SESSION_INVALID, httpStatus = staleRetry.statusCode)
             }
             return staleRetry
         }

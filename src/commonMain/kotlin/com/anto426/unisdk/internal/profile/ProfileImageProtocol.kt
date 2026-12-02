@@ -6,6 +6,7 @@ import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.internal.engine.UniBackendEngine
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsBytes
+import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
 import io.ktor.http.isSuccess
 import kotlin.io.encoding.Base64
@@ -25,17 +26,31 @@ internal suspend fun UniBackendEngine.loadProfileImageBySource(source: String): 
     }
 
     val url = Url(normalized)
-    require(url.protocol.name.equals("https", ignoreCase = true)) { UniSdkErrorCode.PROFILE_IMAGE_HTTPS_REQUIRED.value }
-    require(url.host.lowercase() in endpoints.allowedProfileImageHosts) { UniSdkErrorCode.PROFILE_IMAGE_HOST_UNTRUSTED.value }
+    validateProfileImageUrl(url, endpoints.allowedProfileImageHosts)
 
     val response = client.get(url)
+    validateProfileImageUrl(response.call.request.url, endpoints.allowedProfileImageHosts)
     check(response.status.isSuccess()) { UniSdkErrorCode.PROFILE_IMAGE_REQUEST_FAILED.value }
-    response.headers["Content-Type"]?.let { contentType ->
+    response.headers[HttpHeaders.ContentLength]?.trim()?.toLongOrNull()?.let { declaredLength ->
+        require(declaredLength <= MAX_PROFILE_IMAGE_BYTES) {
+            UniSdkErrorCode.PROFILE_IMAGE_TOO_LARGE.value
+        }
+    }
+    response.headers[HttpHeaders.ContentType]?.let { contentType ->
         require(contentType.substringBefore(';').trim().startsWith("image/", ignoreCase = true)) {
             UniSdkErrorCode.PROFILE_IMAGE_CONTENT_TYPE_INVALID.value
         }
     }
     return response.bodyAsBytes().also(::validateProfileImageSize)
+}
+
+private fun validateProfileImageUrl(url: Url, allowedHosts: Set<String>) {
+    require(url.protocol.name.equals("https", ignoreCase = true)) {
+        UniSdkErrorCode.PROFILE_IMAGE_HTTPS_REQUIRED.value
+    }
+    require(url.host.lowercase() in allowedHosts) {
+        UniSdkErrorCode.PROFILE_IMAGE_HOST_UNTRUSTED.value
+    }
 }
 
 private fun validateProfileImageSize(bytes: ByteArray) {

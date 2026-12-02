@@ -5,6 +5,9 @@ import com.anto426.unisdk.errors.UniSdkException
 import io.ktor.http.encodeURLParameter
 import kotlinx.serialization.json.*
 
+private val DWR_VAR_NAME_REGEX = Regex("s[0-9]+")
+private val DWR_NUMBER_REGEX = Regex("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+
 internal fun invalidLibraryResponse(): Nothing = throw UniSdkException(UniSdkErrorCode.LIBRARY_RESPONSE_INVALID)
 
 /** Data-only subset of DWR. Never evaluates scripts, constructors, functions or property getters. */
@@ -33,7 +36,7 @@ internal class LibraryDwrReader(private val source: String) {
                 consume("var ") -> {
                     do {
                         val name = identifier()
-                        if (!name.matches(Regex("s[0-9]+")) || variables.containsKey(name)) invalidLibraryResponse()
+                        if (!name.matches(DWR_VAR_NAME_REGEX) || variables.containsKey(name)) invalidLibraryResponse()
                         expect("=")
                         variables[name] = value(0)
                     } while (consume(","))
@@ -125,7 +128,7 @@ internal class LibraryDwrReader(private val source: String) {
                 "true" -> Atom(JsonPrimitive(true))
                 "false" -> Atom(JsonPrimitive(false))
                 "null" -> Atom(JsonNull)
-                else -> if (name.matches(Regex("s[0-9]+"))) Ref(name) else invalidLibraryResponse()
+                else -> if (name.matches(DWR_VAR_NAME_REGEX)) Ref(name) else invalidLibraryResponse()
             }
         }
     }
@@ -183,7 +186,7 @@ internal class LibraryDwrReader(private val source: String) {
 
     private fun number(): String {
         whitespace()
-        val match = Regex("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?").find(source, position)
+        val match = DWR_NUMBER_REGEX.find(source, position)
             ?.takeIf { it.range.first == position } ?: invalidLibraryResponse()
         position += match.value.length
         return match.value

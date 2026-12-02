@@ -116,13 +116,7 @@ internal inline fun <T> optionalLoginMetadata(block: () -> T): T? = try {
     block()
 } catch (error: CancellationException) {
     throw error
-} catch (error: Exception) {
-    if (error is UniSdkFailure && error.errorCode in setOf(
-            UniSdkErrorCode.SESSION_INVALID,
-            UniSdkErrorCode.PASSWORD_INVALID,
-            UniSdkErrorCode.AUTH_ATTESTATION_REQUIRED,
-            UniSdkErrorCode.AUTH_ATTESTATION_FAILED,
-            UniSdkErrorCode.APP_AVAILABILITY_UPDATE_REQUIRED,
-        )) throw error
+} catch (error: Throwable) {
+    if (error.isFatalSessionOrAvailabilityFailure()) throw error
     null
 }

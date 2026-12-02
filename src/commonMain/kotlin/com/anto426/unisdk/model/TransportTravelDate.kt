@@ -3,6 +3,10 @@ package com.anto426.unisdk.model
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.number
 
+private val TRANSPORT_LOCAL_DATE_REGEX = Regex("""(\d{1,2})/(\d{1,2})/(\d{4})""")
+private val TRANSPORT_ISO_DATE_REGEX = Regex("""(\d{4})-(\d{1,2})-(\d{1,2})""")
+private val TRANSPORT_TIME_REGEX = Regex("""\b([01]?\d|2[0-3]):[0-5]\d\b""")
+
 /** Extracts the actual travel date from portal labels such as "lun 28/09/2026". */
 data class TransportTravelDate(val date: LocalDate, val time: String?) {
     val displayDate: String
@@ -15,8 +19,8 @@ data class TransportTravelDate(val date: LocalDate, val time: String?) {
 }
 
 fun parseTransportTravelDate(raw: String): TransportTravelDate? {
-    val local = Regex("(\\d{1,2})/(\\d{1,2})/(\\d{4})").find(raw)
-    val iso = if (local == null) Regex("(\\d{4})-(\\d{1,2})-(\\d{1,2})").find(raw) else null
+    val local = TRANSPORT_LOCAL_DATE_REGEX.find(raw)
+    val iso = if (local == null) TRANSPORT_ISO_DATE_REGEX.find(raw) else null
     val date = runCatching {
         when {
             local != null -> LocalDate(local.groupValues[3].toInt(), local.groupValues[2].toInt(), local.groupValues[1].toInt())
@@ -24,6 +28,6 @@ fun parseTransportTravelDate(raw: String): TransportTravelDate? {
             else -> return null
         }
     }.getOrNull() ?: return null
-    val time = Regex("\\b([01]?\\d|2[0-3]):[0-5]\\d\\b").find(raw)?.value
+    val time = TRANSPORT_TIME_REGEX.find(raw)?.value
     return TransportTravelDate(date, time)
 }

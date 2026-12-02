@@ -12,6 +12,8 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
+private const val MAX_JSON_WALK_DEPTH = 32
+
 internal fun JsonObjectBuilder.putNumericOrString(key: String, raw: String) {
     val clean = raw.trim()
     val numeric = clean.toLongOrNull()
@@ -29,20 +31,21 @@ internal fun UniBackendEngine.forEachJsonObjectDeep(
     payload: JsonElement?,
     onObject: (JsonObject) -> Unit,
 ) {
-    fun walk(node: JsonElement?) {
+    fun walk(node: JsonElement?, depth: Int) {
+        if (depth > MAX_JSON_WALK_DEPTH) return
         when (node) {
             is JsonObject -> {
                 onObject(node)
-                node.values.forEach(::walk)
+                node.values.forEach { child -> walk(child, depth + 1) }
             }
 
-            is JsonArray -> node.forEach(::walk)
+            is JsonArray -> node.forEach { child -> walk(child, depth + 1) }
             is JsonPrimitive -> {
                 val content = node.contentOrNull?.trim() ?: return
                 if ((content.startsWith("{") && content.endsWith("}")) ||
                     (content.startsWith("[") && content.endsWith("]"))
                 ) {
-                    walk(parseJson(content))
+                    walk(parseJson(content), depth + 1)
                 }
             }
 
@@ -50,7 +53,7 @@ internal fun UniBackendEngine.forEachJsonObjectDeep(
         }
     }
 
-    walk(payload)
+    walk(payload, 0)
 }
 
 internal fun UniBackendEngine.extractObjectsDeep(payload: JsonElement?): List<JsonObject> {
@@ -82,7 +85,7 @@ internal fun UniBackendEngine.extractObjects(payload: JsonElement?): List<JsonOb
                     "results",
                     "list",
                     "elenco",
-                    "output"
+                    "output",
                 )
             preferredKeys.forEach { key ->
                 val array = payload[key] as? JsonArray
@@ -108,11 +111,11 @@ internal fun JsonObject.firstString(vararg keys: String): String? {
         val value = this[key] ?: return@forEach
         val parsed =
             when (value) {
-                is JsonPrimitive -> value.contentOrNull
+                is JsonPrimitive -> value.contentOrNull?.trim()
                 is JsonObject -> value.firstString("value", "description", "label")
                 else -> null
             }
-        if (!parsed.isNullOrBlank() && parsed != "null") {
+        if (!parsed.isNullOrBlank() && !parsed.equals("null", ignoreCase = true)) {
             return parsed
         }
     }
@@ -126,10 +129,10 @@ internal fun JsonObject.firstInt(vararg keys: String): Int? {
         primitive.intOrNull?.let {
             return it
         }
-        primitive.doubleOrNull?.toInt()?.let {
+        primitive.doubleOrNull?.takeIf { it.isFinite() }?.toInt()?.let {
             return it
         }
-        primitive.contentOrNull?.toIntOrNull()?.let {
+        primitive.contentOrNull?.trim()?.toIntOrNull()?.let {
             return it
         }
     }
@@ -146,9 +149,9 @@ internal fun JsonObject.firstBoolean(vararg keys: String): Boolean? {
         primitive.intOrNull?.let {
             return it == 1
         }
-        primitive.contentOrNull?.let { raw ->
-            when (raw.lowercase()) {
-                "1", "true", "s", "yes" -> return true
+        primitive.contentOrNull?.trim()?.lowercase()?.let { raw ->
+            when (raw) {
+                "1", "true", "s", "si", "sì", "yes" -> return true
                 "0", "false", "n", "no" -> return false
             }
         }
@@ -162,7 +165,7 @@ internal fun JsonObject.firstDelimitedString(vararg keys: String): String? {
         when (value) {
             is JsonPrimitive -> {
                 val parsed = value.contentOrNull?.trim().orEmpty()
-                if (parsed.isNotBlank() && parsed != "null") {
+                if (parsed.isNotBlank() && !parsed.equals("null", ignoreCase = true)) {
                     return parsed
                 }
             }
@@ -172,7 +175,7 @@ internal fun JsonObject.firstDelimitedString(vararg keys: String): String? {
                     value
                         .mapNotNull { it as? JsonPrimitive }
                         .mapNotNull { it.contentOrNull?.trim() }
-                        .filter { it.isNotBlank() && it != "null" }
+                        .filter { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
                         .distinct()
                         .joinToString(",")
                 if (joined.isNotBlank()) {
@@ -184,46 +187,6 @@ internal fun JsonObject.firstDelimitedString(vararg keys: String): String? {
         }
     }
     return null
-}
-
-internal fun JsonObject.firstStringMap(vararg keys: String): Map<String, String> {
-    keys.forEach { key ->
-        val value = this[key] ?: return@forEach
-        val parsed =
-            when (value) {
-                is JsonObject ->
-                    buildMap {
-                        value.forEach { (entryKey, entryValue) ->
-                            val parsedValue =
-                                when (entryValue) {
-                                    is JsonPrimitive -> entryValue.contentOrNull
-                                    is JsonObject ->
-                                        entryValue.firstString(
-                                            "url",
-                                            "downloadUrl",
-                                            "download_url",
-                                            "value",
-                                            "link",
-                                        )
-
-                                    else -> null
-                                }
-                                    ?.trim()
-                                    ?.takeIf { it.isNotBlank() && it != "null" }
-
-                            if (parsedValue != null) {
-                                put(entryKey, parsedValue)
-                            }
-                        }
-                    }
-
-                else -> emptyMap()
-            }
-        if (parsed.isNotEmpty()) {
-            return parsed
-        }
-    }
-    return emptyMap()
 }
 
 internal fun JsonObject.objectOrNull(key: String): JsonObject? {

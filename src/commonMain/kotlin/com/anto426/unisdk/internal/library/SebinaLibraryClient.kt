@@ -117,7 +117,7 @@ internal class SebinaLibraryClient(
         val action = trustedUrl(form.attr("action") ?: invalidLibraryResponse())
         val fields = form.all().filter { it.tag == "input" && it.attr("type") == "hidden" }
             .associate { (it.attr("name") ?: invalidLibraryResponse()) to it.attr("value").orEmpty() }.toMutableMap()
-        val ticketValue = Regex("urlTicket\\s*=\\s*('(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\")").find(landing)
+        val ticketValue = URL_TICKET_REGEX.find(landing)
             ?.groupValues?.get(1)?.let { LibraryDwrReader(it).literal().textOrNull() }
             ?: throw UniSdkException(UniSdkErrorCode.LIBRARY_LOGIN_UNVERIFIED)
         val ticket = request(trustedUrl(ticketValue))
@@ -153,7 +153,7 @@ internal class SebinaLibraryClient(
         )
         val fresh = request("$originBase/SebinaOpac/.do?sysb=universita")
         context = extractContext(fresh)
-        if (!Regex("SYPARAM\\.guest\\s*=\\s*false\\s*;").containsMatchIn(fresh)) {
+        if (!SYPARAM_GUEST_FALSE_REGEX.containsMatchIn(fresh)) {
             throw UniSdkException(UniSdkErrorCode.LIBRARY_LOGIN_UNVERIFIED)
         }
         // A 200 response or a CAS cookie alone cannot prove authentication.
@@ -176,7 +176,7 @@ internal class SebinaLibraryClient(
         }
 
     override suspend fun loadBook(session: LibrarySession, id: String): LibraryBook = withConnection(session) {
-        require(id.matches(Regex("[A-Za-z0-9_-]{1,80}"))) { UniSdkErrorCode.INVALID_ARGUMENT.value }
+        require(id.matches(LIBRARY_BOOK_ID_REGEX)) { UniSdkErrorCode.INVALID_ARGUMENT.value }
         val dto = rpc("A", "a20m23", listOf(JsonPrimitive(id))).dto()
         val allLocations = requireLibraryHtml(dto).elements.firstNotNullOfOrNull { node ->
             inlineArguments(node, "scheda.localizzazioni.select", 2)?.takeIf { it[1] == JsonPrimitive("*") }
@@ -503,7 +503,7 @@ internal class SebinaLibraryClient(
     }
 
     private fun extractContext(html: String): JsonObject {
-        val context = Regex("SebinaYou\\.jGlo\\s*=\\s*(\\{[^\\r\\n]+\\});").find(html)?.groupValues?.get(1)
+        val context = SEBINA_JGLO_REGEX.find(html)?.groupValues?.get(1)
             ?.let { Json.parseToJsonElement(it) as? JsonObject } ?: invalidLibraryResponse()
         if (context["sysb"] != JsonPrimitive("universita") || context["ifo"] == null) invalidLibraryResponse()
         return context
@@ -517,5 +517,12 @@ internal class SebinaLibraryClient(
             throw UniSdkException(UniSdkErrorCode.LIBRARY_REQUEST_FAILED)
         }
         return url.toString()
+    }
+
+    private companion object {
+        val URL_TICKET_REGEX = Regex("urlTicket\\s*=\\s*('(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\")")
+        val SYPARAM_GUEST_FALSE_REGEX = Regex("SYPARAM\\.guest\\s*=\\s*false\\s*;")
+        val LIBRARY_BOOK_ID_REGEX = Regex("[A-Za-z0-9_-]{1,80}")
+        val SEBINA_JGLO_REGEX = Regex("SebinaYou\\.jGlo\\s*=\\s*(\\{[^\\r\\n]+\\});")
     }
 }

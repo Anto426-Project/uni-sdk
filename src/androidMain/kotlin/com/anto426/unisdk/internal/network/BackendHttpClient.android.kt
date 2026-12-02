@@ -30,7 +30,8 @@ internal actual fun createDefaultBackendHttpClient(followRedirects: Boolean): Ht
                 connectTimeout(15, TimeUnit.SECONDS)
                 readTimeout(25, TimeUnit.SECONDS)
                 writeTimeout(25, TimeUnit.SECONDS)
-                callTimeout(35, TimeUnit.SECONDS)
+                // Do not set a client-wide callTimeout here: Ktor's per-request HttpTimeout
+                // (e.g. 90s for Sebina CAS login) does not override OkHttp's callTimeout.
                 retryOnConnectionFailure(true)
             }
         }

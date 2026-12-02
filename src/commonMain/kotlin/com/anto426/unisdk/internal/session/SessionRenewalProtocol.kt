@@ -32,16 +32,17 @@ internal suspend fun UniBackendEngine.resolveActiveToken(
         renewalMutex.withLock { }
     }
 
-    val currentToken = activeTokenOverride?.takeIf { it.isNotBlank() }
+    val snapshot = tokenState
+    val currentToken = snapshot.activeToken?.takeIf { it.isNotBlank() }
         ?: user.token?.trim()?.takeIf { it.isNotBlank() }
         ?: throw UniSdkException(UniSdkErrorCode.TOKEN_MISSING)
 
     if (!allowProactiveRenewal) return currentToken
 
-    val verifiedAt = tokenVerifiedAtOverride ?: user.tokenVerifiedAtEpochMillis ?: return currentToken
+    val verifiedAt = snapshot.verifiedAtEpochMillis ?: user.tokenVerifiedAtEpochMillis ?: return currentToken
     if (verifiedAt <= 0L) return currentToken
 
-    val ttlSeconds = (tokenTtlOverride ?: user.tokenTtlSeconds)
+    val ttlSeconds = (snapshot.ttlSeconds ?: user.tokenTtlSeconds)
         ?.takeIf { it > 0L }
         ?: DEFAULT_SESSION_TTL_SECONDS
     val renewalWindowSeconds = minOf(3_600L, ttlSeconds / 4L)
@@ -80,86 +81,96 @@ internal suspend fun UniBackendEngine.resolveActiveToken(
 internal suspend fun UniBackendEngine.renewSessionToken(
     user: BackendUser,
     expiredToken: String,
-): String = renewalMutex.withLock {
-    val alreadyRenewed = activeTokenOverride?.takeIf { it.isNotBlank() && it != expiredToken }
-    if (alreadyRenewed != null) {
-        return@withLock alreadyRenewed
-    }
+): String {
+    var renewedNotification: Triple<String, Long, Long>? = null
+    val resolvedToken = renewalMutex.withLock {
+        val alreadyRenewed = tokenState.activeToken?.takeIf { it.isNotBlank() && it != expiredToken }
+        if (alreadyRenewed != null) {
+            return@withLock alreadyRenewed
+        }
 
-    val password = user.password?.takeIf { it.isNotBlank() }
-        ?: throw UniSdkException(UniSdkErrorCode.PASSWORD_INVALID)
+        val password = user.password?.takeIf { it.isNotBlank() }
+            ?: throw UniSdkException(UniSdkErrorCode.PASSWORD_INVALID)
 
-    val response = postV1Public(
-        url = endpoints.renewSessionEndpoint,
-        payload = buildJsonObject {
-            put("token", expiredToken)
-            put("pass", password)
-        },
-    )
+        val response = postV1Public(
+            url = endpoints.renewSessionEndpoint,
+            payload = buildJsonObject {
+                put("token", expiredToken)
+                put("pass", password)
+            },
+        )
 
-    if (response.isAppUpdateRequired()) {
-        throw UniSdkException(UniSdkErrorCode.APP_AVAILABILITY_UPDATE_REQUIRED, httpStatus = response.statusCode)
-    }
+        if (response.isAppUpdateRequired()) {
+            throw UniSdkException(UniSdkErrorCode.APP_AVAILABILITY_UPDATE_REQUIRED, httpStatus = response.statusCode)
+        }
 
-    // Mirrors UniMol 4.1.1 SessionService.callRenew: only explicit SESSION_INVALID (-9/-2) or
-    // PASSWORD_INVALID (-8) invalidate the session; transient/unrecognized 401s map to CINECA_UNAVAILABLE.
-    val failure = response.backendFailure(
-        fallback = UniSdkErrorCode.CINECA_UNAVAILABLE,
-        unauthorized = UniSdkErrorCode.CINECA_UNAVAILABLE,
-        unavailable = UniSdkErrorCode.CINECA_UNAVAILABLE,
-    )
-    if (failure != null) {
+        // Mirrors UniMol 4.1.1 SessionService.callRenew: only explicit SESSION_INVALID (-9/-2) or
+        // PASSWORD_INVALID (-8) invalidate the session; transient/unrecognized 401s map to CINECA_UNAVAILABLE.
+        val failure = response.backendFailure(
+            fallback = UniSdkErrorCode.CINECA_UNAVAILABLE,
+            unauthorized = UniSdkErrorCode.CINECA_UNAVAILABLE,
+            unavailable = UniSdkErrorCode.CINECA_UNAVAILABLE,
+        )
+        if (failure != null) {
+            val root = response.payload as? JsonObject
+            AppLog.w(
+                "SessionRenewal",
+                "session renewal rejected",
+                mapOf(
+                    "status" to response.statusCode,
+                    "code" to failure.errorCode.name,
+                    "codice" to root?.firstString("codice", "code"),
+                    "err" to root?.firstString("error", "errorCode"),
+                ),
+            )
+            throw failure
+        }
+
         val root = response.payload as? JsonObject
-        AppLog.w(
-            "SessionRenewal",
-            "session renewal rejected",
-            mapOf(
-                "status" to response.statusCode,
-                "code" to failure.errorCode.name,
-                "codice" to root?.firstString("codice", "code"),
-                "err" to root?.firstString("error", "errorCode"),
-            ),
+            ?: throw UniSdkException(UniSdkErrorCode.CINECA_UNAVAILABLE, httpStatus = response.statusCode)
+        val data = (root["data"] as? JsonObject)
+            ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
+
+        val returnedUsername = data.firstString("username")?.trim()?.takeIf { it.isNotBlank() }
+        val nonNumericLoginUsername = user.username?.trim()?.takeIf { it.isNotBlank() && !it.all(Char::isDigit) }
+        val acceptedUsernames = buildSet {
+            user.cinecaUsername?.trim()?.takeIf { it.isNotBlank() }?.let { add(it.lowercase()); add(it.substringBefore("@").lowercase()) }
+            nonNumericLoginUsername?.let { add(it.lowercase()); add(it.substringBefore("@").lowercase()) }
+            user.email?.trim()?.takeIf { it.isNotBlank() }?.let { add(it.lowercase()); add(it.substringBefore("@").lowercase()) }
+        }
+        if (acceptedUsernames.isNotEmpty() &&
+            returnedUsername != null &&
+            returnedUsername.lowercase() !in acceptedUsernames &&
+            returnedUsername.substringBefore("@").lowercase() !in acceptedUsernames
+        ) {
+            AppLog.w(
+                "SessionRenewal",
+                "renewed session belongs to a different account",
+                mapOf("returned" to AppLog.mask(returnedUsername)),
+            )
+            throw UniSdkException(UniSdkErrorCode.SESSION_INVALID, httpStatus = response.statusCode)
+        }
+
+        val nextToken = data.firstString("token")?.trim()?.takeIf { it.isNotBlank() }
+            ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
+        val nextTtl = (data["ttl"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
+            ?: DEFAULT_SESSION_TTL_SECONDS
+        val verifiedAt = currentEpochMillis()
+
+        applyRenewedToken(
+            oldToken = expiredToken,
+            newToken = nextToken,
+            verifiedAtEpochMillis = verifiedAt,
+            ttlSeconds = nextTtl,
         )
-        throw failure
+        renewedNotification = Triple(nextToken, verifiedAt, nextTtl)
+
+        AppLog.i("SessionRenewal", "session renewed", mapOf("ttlSeconds" to nextTtl))
+        nextToken
     }
-
-    val root = response.payload as? JsonObject
-        ?: throw UniSdkException(UniSdkErrorCode.CINECA_UNAVAILABLE, httpStatus = response.statusCode)
-    val data = (root["data"] as? JsonObject)
-        ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
-
-    val returnedUsername = data.firstString("username")?.trim()?.takeIf { it.isNotBlank() }
-    val nonNumericLoginUsername = user.username?.trim()?.takeIf { it.isNotBlank() && !it.all(Char::isDigit) }
-    val acceptedUsernames = buildSet {
-        user.cinecaUsername?.trim()?.takeIf { it.isNotBlank() }?.let { add(it.lowercase()); add(it.substringBefore("@").lowercase()) }
-        nonNumericLoginUsername?.let { add(it.lowercase()); add(it.substringBefore("@").lowercase()) }
-        user.email?.trim()?.takeIf { it.isNotBlank() }?.let { add(it.lowercase()); add(it.substringBefore("@").lowercase()) }
+    // Notify listeners outside renewalMutex to avoid blocking concurrent requests or deadlocking.
+    renewedNotification?.let { (nextToken, verifiedAt, nextTtl) ->
+        onTokenRenewed?.invoke(nextToken, verifiedAt, nextTtl)
     }
-    if (acceptedUsernames.isNotEmpty() &&
-        returnedUsername != null &&
-        returnedUsername.lowercase() !in acceptedUsernames &&
-        returnedUsername.substringBefore("@").lowercase() !in acceptedUsernames
-    ) {
-        AppLog.w(
-            "SessionRenewal",
-            "renewed session belongs to a different account",
-            mapOf("returned" to AppLog.mask(returnedUsername)),
-        )
-        throw UniSdkException(UniSdkErrorCode.SESSION_INVALID, httpStatus = response.statusCode)
-    }
-
-    val nextToken = data.firstString("token")?.trim()?.takeIf { it.isNotBlank() }
-        ?: throw UniSdkException(UniSdkErrorCode.RESPONSE_INVALID, httpStatus = response.statusCode)
-    val nextTtl = (data["ttl"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
-        ?: DEFAULT_SESSION_TTL_SECONDS
-    val verifiedAt = currentEpochMillis()
-
-    recordReplacedToken(oldToken = expiredToken, newToken = nextToken)
-    activeTokenOverride = nextToken
-    tokenVerifiedAtOverride = verifiedAt
-    tokenTtlOverride = nextTtl
-    onTokenRenewed?.invoke(nextToken, verifiedAt, nextTtl)
-
-    AppLog.i("SessionRenewal", "session renewed", mapOf("ttlSeconds" to nextTtl))
-    nextToken
+    return resolvedToken
 }

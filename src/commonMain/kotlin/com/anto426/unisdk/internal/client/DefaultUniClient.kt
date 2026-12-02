@@ -146,10 +146,16 @@ internal class DefaultUniClient(
 
     override suspend fun close() {
         sdkCall {
-            engine.invalidateAllSessions()
-            libraryClient.close()
-            if (ownsHttpClient) {
-                engine.client.close()
+            try {
+                engine.closeAndInvalidateAllSessions()
+            } finally {
+                try {
+                    libraryClient.close()
+                } finally {
+                    if (ownsHttpClient) {
+                        engine.client.close()
+                    }
+                }
             }
         }
     }
@@ -186,6 +192,7 @@ private class AuthApiImpl(
         credentials: UniCredentials,
         selectedCareer: LoginCareerOption?,
     ): AuthenticationResult = sdkCall {
+        engine.ensureVaultOpen()
         val sessionEngine = createSessionEngine()
         try {
             when (
@@ -220,6 +227,7 @@ private class AuthApiImpl(
         ticket: UniSessionTicket,
         credentials: UniCredentials,
     ): SessionResumeResult = sdkCall {
+        engine.ensureVaultOpen()
         val storedUser = UniSessionTicketCodec.decode(ticket)
         val sessionEngine = createSessionEngine()
         val callUser = storedUser.copy(

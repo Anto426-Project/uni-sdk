@@ -15,6 +15,14 @@ import io.ktor.client.HttpClient
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlin.concurrent.Volatile
+
+internal data class SessionTokenState(
+    val activeToken: String? = null,
+    val verifiedAtEpochMillis: Long? = null,
+    val ttlSeconds: Long? = null,
+    val replacedTokens: Set<String> = emptySet(),
+)
 
 internal class UniBackendEngine(
     internal val client: HttpClient = createDefaultBackendHttpClient(),
@@ -50,26 +58,75 @@ internal class UniBackendEngine(
 
     private val uniSessionVault = UniSessionVault(onSessionTicketUpdated = onSessionTicketUpdated)
 
-    // Session Protocol v2 single-flight token renewal state
+    // Session Protocol v2 single-flight token renewal state.
+    // All mutations happen under renewalMutex; lock-free reads observe a single immutable snapshot.
     internal val renewalMutex = Mutex()
-    internal var activeTokenOverride: String? = null
-    internal var tokenVerifiedAtOverride: Long? = null
-    internal var tokenTtlOverride: Long? = null
-    internal val replacedSessionTokens: MutableSet<String> = LinkedHashSet()
+    @Volatile
+    internal var tokenState: SessionTokenState = SessionTokenState()
+        private set
+    @Volatile
     internal var onTokenRenewed: (suspend (newToken: String, verifiedAtEpochMillis: Long, ttlSeconds: Long) -> Unit)? = null
+
+    internal var activeTokenOverride: String?
+        get() = tokenState.activeToken
+        set(value) {
+            tokenState = tokenState.copy(activeToken = value)
+        }
+
+    internal val tokenVerifiedAtOverride: Long?
+        get() = tokenState.verifiedAtEpochMillis
+
+    internal val tokenTtlOverride: Long?
+        get() = tokenState.ttlSeconds
 
     internal fun recordReplacedToken(oldToken: String, newToken: String) {
         if (oldToken.isNotBlank() && oldToken != newToken) {
-            if (replacedSessionTokens.size >= 16) {
-                replacedSessionTokens.firstOrNull()?.let(replacedSessionTokens::remove)
+            val current = tokenState
+            val nextReplaced = buildSet {
+                val existing = current.replacedTokens
+                if (existing.size >= MAX_REPLACED_TOKENS) {
+                    existing.drop(existing.size - MAX_REPLACED_TOKENS + 1).forEach(::add)
+                } else {
+                    addAll(existing)
+                }
+                add(oldToken)
             }
-            replacedSessionTokens.add(oldToken)
+            tokenState = current.copy(replacedTokens = nextReplaced)
         }
     }
 
+    internal fun applyRenewedToken(
+        oldToken: String,
+        newToken: String,
+        verifiedAtEpochMillis: Long,
+        ttlSeconds: Long,
+    ) {
+        val current = tokenState
+        val nextReplaced = if (oldToken.isNotBlank() && oldToken != newToken) {
+            buildSet {
+                val existing = current.replacedTokens
+                if (existing.size >= MAX_REPLACED_TOKENS) {
+                    existing.drop(existing.size - MAX_REPLACED_TOKENS + 1).forEach(::add)
+                } else {
+                    addAll(existing)
+                }
+                add(oldToken)
+            }
+        } else {
+            current.replacedTokens
+        }
+        tokenState = SessionTokenState(
+            activeToken = newToken,
+            verifiedAtEpochMillis = verifiedAtEpochMillis,
+            ttlSeconds = ttlSeconds,
+            replacedTokens = nextReplaced,
+        )
+    }
+
     internal fun isReplacedSessionToken(token: String): Boolean {
-        val current = activeTokenOverride?.takeIf { it.isNotBlank() } ?: return false
-        return token.isNotBlank() && token != current && token in replacedSessionTokens
+        val snapshot = tokenState
+        val current = snapshot.activeToken?.takeIf { it.isNotBlank() } ?: return false
+        return token.isNotBlank() && token != current && token in snapshot.replacedTokens
     }
 
     // Engine-scoped device info sync debounce state
@@ -79,6 +136,10 @@ internal class UniBackendEngine(
 
     internal fun currentPushToken(): String? =
         pushTokenProvider?.invoke()?.trim()?.takeIf { it.isNotBlank() }
+
+    internal suspend fun ensureVaultOpen() {
+        uniSessionVault.ensureOpen()
+    }
 
     internal suspend fun registerSession(
         user: BackendUser,
@@ -96,8 +157,8 @@ internal class UniBackendEngine(
     internal suspend fun invalidateSession(session: UniSession): UniSessionRecord =
         uniSessionVault.invalidate(session)
 
-    internal suspend fun invalidateAllSessions() {
-        uniSessionVault.invalidateAll().forEach { record ->
+    internal suspend fun closeAndInvalidateAllSessions() {
+        uniSessionVault.closeAndInvalidateAll().forEach { record ->
             record.engine.closeOwnedClient()
         }
     }
@@ -106,5 +167,9 @@ internal class UniBackendEngine(
         if (ownsClient) {
             client.close()
         }
+    }
+
+    private companion object {
+        const val MAX_REPLACED_TOKENS = 16
     }
 }

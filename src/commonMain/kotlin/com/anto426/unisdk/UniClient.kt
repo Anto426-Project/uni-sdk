@@ -11,11 +11,15 @@ import com.anto426.unisdk.api.ProfileApi
 import com.anto426.unisdk.api.SurveysApi
 import com.anto426.unisdk.api.TaxesApi
 import com.anto426.unisdk.api.TransportApi
+import com.anto426.unisdk.errors.UniSdkArgumentException
+import com.anto426.unisdk.errors.UniSdkErrorCode
 import com.anto426.unisdk.internal.client.DefaultUniClient
 import com.anto426.unisdk.session.RegistrationAttestationProvider
 import com.anto426.unisdk.session.UniSession
 import com.anto426.unisdk.session.UniSessionTicket
 import io.ktor.client.HttpClient
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
 
 /**
  * Primary entry point for the university backend SDK.
@@ -79,7 +83,31 @@ data class UniEndpoints(
     val trustedDomainSuffixes: Set<String> = DEFAULT_TRUSTED_DOMAIN_SUFFIXES,
     val trustedProfileImageHosts: Set<String> = DEFAULT_TRUSTED_PROFILE_IMAGE_HOSTS,
 ) {
+    init {
+        requireHttpUrl(appOrigin)
+        requireHttpUrl(libraryBase)
+        requireHttpUrl(courseCatalogueBase)
+        requireHttpUrl(moodleBase)
+        requireHttpUrl(newsUploadsBase)
+        requireHttpUrl(newsSiteBase)
+        requireHttpUrl(teacherBadgeBase)
+        if (protocolAppVersion.isBlank()) {
+            throw UniSdkArgumentException(UniSdkErrorCode.INVALID_ARGUMENT)
+        }
+        if (libraryLoginTimeoutMillis <= 0L) {
+            throw UniSdkArgumentException(UniSdkErrorCode.INVALID_ARGUMENT)
+        }
+    }
+
     companion object {
+        private fun requireHttpUrl(raw: String) {
+            val trimmed = raw.trim()
+            val parsed = runCatching { Url(trimmed) }.getOrNull()
+            val validProtocol = parsed?.protocol == URLProtocol.HTTPS || parsed?.protocol == URLProtocol.HTTP
+            if (trimmed.isEmpty() || parsed == null || !validProtocol || parsed.host.isBlank()) {
+                throw UniSdkArgumentException(UniSdkErrorCode.INVALID_ARGUMENT)
+            }
+        }
         const val DEFAULT_APP_ORIGIN = "https://app.unimol.it"
         const val DEFAULT_LIBRARY_BASE = "https://opac.regione.molise.it"
         const val DEFAULT_COURSE_CATALOGUE_BASE = "https://unimol.coursecatalogue.cineca.it"

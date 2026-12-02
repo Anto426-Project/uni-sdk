@@ -4,6 +4,7 @@ import com.anto426.unisdk.internal.engine.UniBackendEngine
 import com.anto426.unisdk.model.parseExamRoundDateTimeOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 private val INLINE_TIME_COMPONENT_REGEX = Regex("""(?:T|\s)\d{1,2}:\d{2}""")
 
@@ -23,20 +24,20 @@ internal fun UniBackendEngine.normalizeDateTime(raw: String?): String? {
 
 internal fun UniBackendEngine.parseDateTimeForSort(raw: String?): Long {
     val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return Long.MIN_VALUE
-    if (value.length >= 16 && value[2] == '/' && value[5] == '/') {
+    if (value.length >= 10 && value[2] == '/' && value[5] == '/') {
         val day = value.substring(0, 2).toLongOrNull() ?: return Long.MIN_VALUE
         val month = value.substring(3, 5).toLongOrNull() ?: return Long.MIN_VALUE
         val year = value.substring(6, 10).toLongOrNull() ?: return Long.MIN_VALUE
-        val hour = value.substring(11, 13).toLongOrNull() ?: 0L
-        val minute = value.substring(14, 16).toLongOrNull() ?: 0L
+        val hour = if (value.length >= 16) value.substring(11, 13).toLongOrNull() ?: 0L else 0L
+        val minute = if (value.length >= 16) value.substring(14, 16).toLongOrNull() ?: 0L else 0L
         return (((year * 100 + month) * 100 + day) * 100 + hour) * 100 + minute
     }
     if (value.length >= 10 && value[4] == '-' && value[7] == '-') {
         val year = value.substring(0, 4).toLongOrNull() ?: return Long.MIN_VALUE
         val month = value.substring(5, 7).toLongOrNull() ?: return Long.MIN_VALUE
         val day = value.substring(8, 10).toLongOrNull() ?: return Long.MIN_VALUE
-        val hour = value.drop(11).take(2).toLongOrNull() ?: 0L
-        val minute = value.drop(14).take(2).toLongOrNull() ?: 0L
+        val hour = if (value.length >= 16) value.substring(11, 13).toLongOrNull() ?: 0L else 0L
+        val minute = if (value.length >= 16) value.substring(14, 16).toLongOrNull() ?: 0L else 0L
         return (((year * 100 + month) * 100 + day) * 100 + hour) * 100 + minute
     }
     return Long.MIN_VALUE
@@ -44,7 +45,7 @@ internal fun UniBackendEngine.parseDateTimeForSort(raw: String?): Long {
 
 internal fun UniBackendEngine.buildDisplayName(
     profile: JsonObject,
-    fallback: String
+    fallback: String,
 ): String {
     val name = profile.firstString("nome", "name").orEmpty()
     val surname = profile.firstString("cognome", "surname").orEmpty()
@@ -72,7 +73,7 @@ internal fun UniBackendEngine.normalizeDate(raw: String?): String? {
 internal fun UniBackendEngine.mergeDateAndTime(date: String?, time: String?): String {
     val normalizedDate = normalizeDate(date) ?: "-"
     val cleanTime =
-        time?.takeIf { it.isNotBlank() }?.let {
+        time?.trim()?.takeIf { it.isNotBlank() }?.let {
             if (it.length >= 5) it.takeLast(8).take(5) else it
         }
     if (!cleanTime.isNullOrBlank()) return "$normalizedDate $cleanTime"
@@ -94,6 +95,7 @@ internal fun UniBackendEngine.parseMoneyToCents(raw: String?): Long? {
         original.replace("EUR", "", ignoreCase = true)
             .replace("\u20AC", "")
             .replace(" ", "")
+            .replace("\u00A0", "")
     if (cleaned.isBlank()) {
         return null
     }
@@ -101,15 +103,21 @@ internal fun UniBackendEngine.parseMoneyToCents(raw: String?): Long? {
     val normalized =
         when {
             cleaned.contains('.') && cleaned.contains(',') -> {
-                cleaned.replace(".", "").replace(",", ".")
+                if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+                    // European format: 1.234,56
+                    cleaned.replace(".", "").replace(",", ".")
+                } else {
+                    // US/international format: 1,234.56
+                    cleaned.replace(",", "")
+                }
             }
 
             cleaned.contains(',') -> cleaned.replace(",", ".")
             else -> cleaned
         }
 
-    val value = normalized.toDoubleOrNull() ?: return null
-    return (value * 100).toLong()
+    val value = normalized.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+    return (value * 100.0).roundToLong()
 }
 
 internal fun UniBackendEngine.formatMoneyFromCents(cents: Long): String {

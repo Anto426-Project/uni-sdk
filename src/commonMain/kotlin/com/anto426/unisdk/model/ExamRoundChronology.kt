@@ -9,6 +9,8 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
 
+private val EXAM_TIME_TOKEN_REGEX = Regex("""^(\d{1,2}):(\d{2})(?::(\d{2}))?$""")
+
 /** Parses the date formats currently returned by Cineca/Esse3 for exam rounds. */
 fun parseExamRoundDateOrNull(raw: String?): LocalDate? =
     parseExamRoundRegistrationDate(raw)
@@ -25,7 +27,7 @@ fun parseExamRoundDateTimeOrNull(raw: String?): LocalDateTime? {
         else -> ""
     }
     if (timeToken.isBlank()) return LocalDateTime(date, LocalTime(0, 0))
-    val match = Regex("""^(\d{1,2}):(\d{2})(?::(\d{2}))?$""").matchEntire(timeToken.trim()) ?: return null
+    val match = EXAM_TIME_TOKEN_REGEX.matchEntire(timeToken.trim()) ?: return null
     val hour = match.groupValues[1].toInt()
     val minute = match.groupValues[2].toInt()
     val second = match.groupValues[3].toIntOrNull() ?: 0

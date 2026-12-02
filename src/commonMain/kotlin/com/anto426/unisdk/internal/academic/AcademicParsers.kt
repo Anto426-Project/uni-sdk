@@ -15,6 +15,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private val ACADEMIC_DECIMAL_REGEX = Regex("""\d+(?:[.,]\d+)?""")
+private val ACADEMIC_CFU_NUMBER_REGEX = Regex("""\d+(\.\d+)?""")
+
 internal suspend fun UniBackendEngine.extractCfuTarget(user: BackendUser): Int? {
     val cdsId = user.cdsId ?: return null
     val cfuJson =
@@ -367,7 +370,7 @@ internal fun UniBackendEngine.resolveCareerAverage(
 
 private fun String?.academicDecimalOrNull(): Double? =
     this
-        ?.let { Regex("""\d+(?:[.,]\d+)?""").find(it)?.value }
+        ?.let { ACADEMIC_DECIMAL_REGEX.find(it)?.value }
         ?.replace(",", ".")
         ?.toDoubleOrNull()
 
@@ -573,7 +576,7 @@ internal fun UniBackendEngine.parseLikelyCfu(raw: String?, cfuTarget: Int?): Int
     val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
     val normalized = value.replace(",", ".")
     val numeric =
-        Regex("""\d+(\.\d+)?""").find(normalized)?.value?.toDoubleOrNull()
+        ACADEMIC_CFU_NUMBER_REGEX.find(normalized)?.value?.toDoubleOrNull()
             ?: return null
     if (numeric <= 0.0) {
         return null
